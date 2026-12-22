@@ -4,11 +4,12 @@ import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
 import { sessionCookieName, sessionExpiry, signSession } from "@/lib/session";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 const registrationSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
-  password: z.string().min(14).max(200),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(200),
 });
 
 export async function POST(request: Request) {
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   const parsed = registrationSchema.safeParse(payload);
   if (!parsed.success) {
     return Response.json({
-      error: "Enter a valid name and email, and choose a password with at least 14 characters.",
+      error: `Enter a valid name and email, and choose a password with at least ${MIN_PASSWORD_LENGTH} characters.`,
     }, { status: 422 });
   }
 

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { PasswordInput } from "@/app/password-input";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 type Mode = "login" | "signup";
 
@@ -78,22 +80,21 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
         </label>
         <label className="block text-sm font-bold">
           Password
-          <input
+          <PasswordInput
             className="field mt-2"
-            type="password"
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            minLength={mode === "signup" ? 14 : undefined}
+            minLength={mode === "signup" ? MIN_PASSWORD_LENGTH : undefined}
             maxLength={200}
             required
           />
-          {mode === "signup" && <span className="auth-field-hint">Use at least 14 characters.</span>}
+          {mode === "signup" && <span className="auth-field-hint">Use at least {MIN_PASSWORD_LENGTH} characters.</span>}
         </label>
         {mode === "signup" && (
           <label className="block text-sm font-bold">
             Confirm password
-            <input className="field mt-2" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={14} maxLength={200} required />
+            <PasswordInput className="field mt-2" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={MIN_PASSWORD_LENGTH} maxLength={200} required />
           </label>
         )}
         {mode === "signup" && <p className="auth-agent-note">New accounts receive agent access. B2B and administrator roles are assigned by operations.</p>}

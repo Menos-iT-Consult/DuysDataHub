@@ -62,7 +62,7 @@ describe("reseller registration", () => {
     const response = await POST(request({
       name: " Ama Mensah ",
       email: "Agent@Example.com",
-      password: "a-secure-password-with-14",
+      password: "Passw0rd",
       role: "super_admin",
     }));
 
@@ -88,7 +88,7 @@ describe("reseller registration", () => {
     const invalid = await POST(request({
       name: "Ama Mensah",
       email: "agent@example.com",
-      password: "too-short",
+      password: "1234567",
     }));
     expect(invalid.status).toBe(422);
 
@@ -96,7 +96,7 @@ describe("reseller registration", () => {
     const limited = await POST(request({
       name: "Ama Mensah",
       email: "agent@example.com",
-      password: "a-secure-password-with-14",
+      password: "Passw0rd",
     }));
     expect(limited.status).toBe(429);
     expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
@@ -107,7 +107,7 @@ describe("reseller registration", () => {
     const response = await POST(request({
       name: "Ama Mensah",
       email: "agent@example.com",
-      password: "a-secure-password-with-14",
+      password: "Passw0rd",
     }));
 
     expect(response.status).toBe(403);
@@ -121,7 +121,7 @@ describe("reseller registration", () => {
     const response = await POST(request({
       name: "Ama Mensah",
       email: "agent@example.com",
-      password: "a-secure-password-with-14",
+      password: "Passw0rd",
     }));
 
     expect(response.status).toBe(409);

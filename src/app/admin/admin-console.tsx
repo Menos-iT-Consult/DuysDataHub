@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ThemeToggle } from "@/app/theme-provider";
+import { PasswordInput } from "@/app/password-input";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 type Tab = "overview" | "orders" | "catalog" | "partners" | "wallet" | "system";
 type AdminData = {
@@ -359,7 +361,7 @@ export function AdminConsole() {
                 <form className="dashboard-form" onSubmit={createUser}>
                   <label>Name<input value={newUser.name} onChange={(event) => setNewUser({ ...newUser, name: event.target.value })} required /></label>
                   <label>Email<input type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} required /></label>
-                  <label>Initial password<input type="password" minLength={14} value={newUser.password} onChange={(event) => setNewUser({ ...newUser, password: event.target.value })} required /></label>
+                  <label>Initial password<PasswordInput minLength={MIN_PASSWORD_LENGTH} maxLength={200} value={newUser.password} onChange={(event) => setNewUser({ ...newUser, password: event.target.value })} required /></label>
                   <label>Role<select value={newUser.role} onChange={(event) => setNewUser({ ...newUser, role: event.target.value })}><option value="agent">Agent</option><option value="b2b">B2B</option></select></label>
                   <button className="dashboard-primary" disabled={busy}>Create account</button>
                 </form>

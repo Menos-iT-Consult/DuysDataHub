@@ -4,11 +4,12 @@ import { getAdminUser, forbidden } from "@/lib/admin";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 const userSchema = z.object({
   email: z.string().email().max(254),
   name: z.string().trim().min(2).max(120),
-  password: z.string().min(14).max(200),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(200),
   role: z.enum(["agent", "b2b", "ops_admin", "super_admin"]),
 });
 

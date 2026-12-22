@@ -27,7 +27,7 @@ Next.js storefront and TypeScript API foundation for Ghana mobile data bundles a
    npm run worker
    ```
 
-4. Set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` (14+ characters) in your local `.env`, then run `npm run bootstrap:admin` once. The script loads `.env`, creates the first `super_admin`, and hashes the password into the database. After confirming sign-in at `/login`, remove `ADMIN_PASSWORD` from `.env`; the database credential remains active. `SESSION_SECRET` and `API_KEY_PEPPER` must each be long random secrets; do not use the example values.
+4. Set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` (at least 8 characters) in your local `.env`, then run `npm run bootstrap:admin` once. The script loads `.env`, creates the first `super_admin`, and hashes the password into the database. After confirming sign-in at `/login`, remove `ADMIN_PASSWORD` from `.env`; the database credential remains active. `SESSION_SECRET` and `API_KEY_PEPPER` must each be long random secrets; do not use the example values.
 5. Run checks with `npm test`, `npm run typecheck`, and `npm run lint`.
 
 The seed catalog is **demonstration data**. Prices and AFA product availability are examples only; confirm live retail/tier prices and provider product identifiers with the business and fulfillment provider before accepting real payments.

@@ -274,3 +274,6 @@ body:has(.admin-page) > footer { display: none; }
 :root[data-theme="dark"] .order-status{background:#29372f;color:#c1cec6}
 :root[data-theme="dark"] .dashboard-form label{color:#b9c6be}
 :root[data-theme="dark"] .dashboard-form input[type="checkbox"]{accent-color:#24a879}
+.password-input-wrap{position:relative;display:block;width:100%}.password-input-wrap input{width:100%;padding-right:62px!important}.password-reveal{position:absolute;top:50%;right:7px;transform:translateY(-50%);border:0;border-radius:7px;background:transparent;padding:6px;color:#08776c;font-size:10px;font-weight:850}.password-reveal:hover{background:#eaf4ef}
+:root[data-theme="dark"] .password-reveal{color:#8edbb1}
+:root[data-theme="dark"] .password-reveal:hover{background:#26382d}

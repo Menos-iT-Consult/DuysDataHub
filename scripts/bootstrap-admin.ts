@@ -1,6 +1,7 @@
 import { PrismaClient, UserRole } from "@prisma/client";
 import { loadEnvConfig } from "@next/env";
 import { hashPassword } from "../src/lib/password";
+import { MIN_PASSWORD_LENGTH } from "../src/lib/password-policy";
 
 loadEnvConfig(process.cwd());
 
@@ -9,8 +10,8 @@ const prisma = new PrismaClient();
 async function main() {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
-  if (!email || !password || password.length < 14) {
-    throw new Error("Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 14 characters in .env.");
+  if (!email || !password || password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least ${MIN_PASSWORD_LENGTH} characters in .env.`);
   }
   const existing = await prisma.user.findFirst({ where: { role: UserRole.super_admin } });
   if (existing) throw new Error("A super_admin already exists; bootstrap is only allowed once.");
