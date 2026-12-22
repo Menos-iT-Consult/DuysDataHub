@@ -1,0 +1,9 @@
+.next/
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+prisma/*.db
