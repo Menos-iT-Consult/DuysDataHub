@@ -118,7 +118,7 @@ Partner and operations sessions use scrypt password hashes and an 8-hour signed 
 
 ## Vercel hosting
 
-The Next.js app and API can be deployed directly on Vercel. Vercel does not run `npm run worker`; the database worker is invoked hourly by `GET /api/cron/process-jobs` by default to remain compatible with Vercel Hobby plans.
+The Next.js app and API can be deployed directly on Vercel. Vercel does not run `npm run worker`; the database worker is invoked once daily at 00:00 UTC by `GET /api/cron/process-jobs` by default to remain compatible with Vercel Hobby plans.
 
 1. Provision a public PostgreSQL database. For serverless connections, use the provider's transaction or session pooling endpoint and set `DATABASE_URL` to that pooled URL. Increase the pool/connection limit for the expected concurrency.
 2. Add these Vercel project environment variables for Production and Preview: `DATABASE_URL`, `APP_URL`, `SESSION_SECRET`, `API_KEY_PEPPER`, `CRON_SECRET`, `PAYMENT_PROVIDER`, `FULFILLMENT_PROVIDER`, and the provider secrets.
@@ -129,7 +129,7 @@ The Next.js app and API can be deployed directly on Vercel. Vercel does not run 
 7. Deploy; Vercel Cron will send requests to `/api/cron/process-jobs` with `CRON_SECRET`. The route verifies the bearer secret and also rejects anonymous direct invocation. Vercel's hosted Cron must remain enabled on a supported plan.
 8. Configure Moolre and Gigzhub webhook URLs as `https://<domain>/api/webhooks/moolre` and `https://<domain>/api/webhooks/gigzhub`.
 
-For local development, use `npm run worker` as the background process. On Vercel Hobby, the hourly cron processes up to 20 database jobs per invocation. Vercel Hobby limits frequently scheduled Cron expressions to once per day. Upgrade to Vercel Pro and change the schedule in `vercel.json` to `*/5 * * * *` or `*/1 * * * *` for lower dispatch latency, or run a separate always-on worker if high-volume immediate fulfillment is required.
+For local development, use `npm run worker` as the background process. On Vercel Hobby, the daily cron processes up to 20 database jobs per invocation; this is not suitable for timely order fulfillment. Upgrade to Vercel Pro and change the schedule in `vercel.json` to `*/5 * * * *` or `*/1 * * * *` for lower dispatch latency, or run a separate always-on worker if high-volume immediate fulfillment is required.
 
 ## Current scope notes
 
