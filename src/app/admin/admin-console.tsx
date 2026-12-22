@@ -5,8 +5,9 @@ import type { ReactNode } from "react";
 import { ThemeToggle } from "@/app/theme-provider";
 import { PasswordInput } from "@/app/password-input";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
+import { BrandLogo } from "@/app/brand-logo";
 
-type Tab = "overview" | "orders" | "catalog" | "partners" | "wallet" | "system";
+type Tab = "overview" | "orders" | "catalog" | "partners" | "wallet" | "settlements" | "system";
 type AdminData = {
   counts: { pendingPayment: number; dispatchReview: number; deadLetters: number; paid: number; dispatching: number; delivered: number; cancelled: number; partners: number; apiKeys: number };
   revenue: string;
@@ -18,6 +19,20 @@ type Product = { code: string; name: string; kind: string; networkId: string; ne
 type User = { id: string; email: string; name: string | null; role: string; walletBalance: string };
 type Network = { id: string; name: string };
 type ApiKey = { id: string; name: string; prefix: string; scopes: string[]; active: boolean; lastUsedAt: string | null; createdAt: string };
+type Withdrawal = {
+  id: string;
+  reseller: { id: string; name: string | null; email: string; storeSlug: string | null };
+  amount: string;
+  fee: string;
+  channel: string;
+  receiver: string;
+  receiverName: string;
+  status: string;
+  externalRef: string | null;
+  transactionId: string | null;
+  failureReason: string | null;
+  createdAt: string;
+};
 
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "overview", label: "Overview", icon: "▦" },
@@ -25,6 +40,7 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "catalog", label: "Catalog & pricing", icon: "▤" },
   { id: "partners", label: "Partners & API", icon: "♙" },
   { id: "wallet", label: "Wallet ledger", icon: "₵" },
+  { id: "settlements", label: "Settlements", icon: "⇄" },
   { id: "system", label: "Jobs & providers", icon: "⚙" },
 ];
 
@@ -36,6 +52,9 @@ export function AdminConsole() {
   const [users, setUsers] = useState<User[]>([]);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
+  const [minimumWithdrawal, setMinimumWithdrawal] = useState("1.00");
+  const [withdrawalReason, setWithdrawalReason] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -56,16 +75,70 @@ export function AdminConsole() {
       fetch("/api/admin/users"),
       fetch("/api/admin/catalog/networks"),
       fetch("/api/admin/api-keys"),
+      fetch("/api/admin/withdrawals"),
     ]);
     if (responses.some((response) => !response.ok)) throw new Error("Could not load the admin dashboard.");
-    const [overview, catalog, accounts, carrierNetworks, keys] = await Promise.all(responses.map((response) => response.json()));
+    const [overview, catalog, accounts, carrierNetworks, keys, settlementData] = await Promise.all(responses.map((response) => response.json()));
     setData(overview);
     setProducts(catalog);
     setUsers(accounts);
     setNetworks(carrierNetworks);
     setApiKeys(keys);
+    setWithdrawals(settlementData.withdrawals);
+    setMinimumWithdrawal(settlementData.minimum);
     setNewProduct((value) => ({ ...value, networkId: value.networkId || carrierNetworks[0]?.id || "" }));
   }, []);
+
+  async function saveWithdrawalMinimum(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/withdrawals", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ minimum: minimumWithdrawal }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setMinimumWithdrawal(result.minimum);
+      setMessage(`Minimum withdrawal set to GH₵ ${result.minimum}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update the minimum.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function processWithdrawal(withdrawal: Withdrawal, action: "approve" | "reject" | "check") {
+    if (action === "approve" && !window.confirm(
+      `Send GH₵ ${withdrawal.amount} to ${withdrawal.receiverName} (${withdrawal.channel}, ${withdrawal.receiver})? Moolre will deduct its actual fee from the reseller's earnings.`,
+    )) return;
+    if (action === "reject" && withdrawalReason.trim().length < 8) {
+      setMessage("Enter a rejection reason of at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/withdrawals", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          withdrawalId: withdrawal.id,
+          action,
+          ...(action === "reject" ? { reason: withdrawalReason.trim() } : {}),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok && response.status !== 202) throw new Error(result.error);
+      setMessage(result.message ?? `Withdrawal ${result.status}.`);
+      setWithdrawalReason("");
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update the withdrawal.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     void refresh().catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not load dashboard."));
@@ -214,7 +287,7 @@ export function AdminConsole() {
   return (
     <div className="admin-layout">
       <aside className="admin-sidebar">
-        <div className="admin-sidebar-brand"><span className="brand-mark">D</span><strong>DuysDataHub</strong></div>
+        <div className="admin-sidebar-brand"><BrandLogo width={174} height={42} /></div>
         <nav className={`admin-nav ${mobileNavOpen ? "mobile-open" : ""}`} aria-label="Admin sections">
           {tabs.map((item) => (
             <button key={item.id} type="button" className={tab === item.id ? "active" : ""} onClick={() => { setTab(item.id); setMobileNavOpen(false); }}>
@@ -415,6 +488,46 @@ export function AdminConsole() {
                 <label>Verified reason<textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={8} required /></label>
                 <button className="dashboard-primary" disabled={busy}>Record ledger entry</button>
               </form>
+            </section>
+          </div>
+        )}
+
+        {tab === "settlements" && (
+          <div className="dashboard-stack">
+            <section className="dashboard-panel">
+              <PanelTitle title="Withdrawal policy" detail="Requests are reserved immediately and require operations approval" />
+              <form className="dashboard-form" onSubmit={saveWithdrawalMinimum}>
+                <label>Minimum withdrawal (GHS)<input type="number" min="0.01" step="0.01" value={minimumWithdrawal} onChange={(event) => setMinimumWithdrawal(event.target.value)} required /></label>
+                <p className="dashboard-help">Moolre&apos;s actual payout fee is recorded after transfer and deducted from the reseller&apos;s earnings.</p>
+                <button className="dashboard-primary" disabled={busy}>Save minimum</button>
+              </form>
+            </section>
+            <section className="dashboard-panel">
+              <PanelTitle title="Withdrawal requests" detail={`${withdrawals.length} recent requests`} />
+              <div className="dashboard-table-wrap">
+                <table className="dashboard-table">
+                  <thead><tr><th>Partner</th><th>Destination</th><th>Amount / fee</th><th>Status</th><th>Requested</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {withdrawals.map((withdrawal) => <tr key={withdrawal.id}>
+                      <td><strong>{withdrawal.reseller.name ?? withdrawal.reseller.email}</strong><small>{withdrawal.reseller.email}</small></td>
+                      <td><strong>{withdrawal.receiverName}</strong><small>{withdrawal.channel} · {withdrawal.receiver}</small></td>
+                      <td><strong>GH₵ {withdrawal.amount}</strong><small>Fee: GH₵ {withdrawal.fee}</small></td>
+                      <td><span className={`order-status ${withdrawal.status}`}>{withdrawal.status}</span>{withdrawal.failureReason && <small>{withdrawal.failureReason}</small>}</td>
+                      <td>{new Date(withdrawal.createdAt).toLocaleString()}</td>
+                      <td>
+                        {withdrawal.status === "requested" && <div className="withdrawal-actions">
+                          <button type="button" disabled={busy} onClick={() => void processWithdrawal(withdrawal, "approve")}>Approve & pay</button>
+                          <input aria-label="Rejection reason" value={withdrawalReason} onChange={(event) => setWithdrawalReason(event.target.value)} placeholder="Rejection reason" />
+                          <button type="button" disabled={busy} onClick={() => void processWithdrawal(withdrawal, "reject")}>Reject</button>
+                        </div>}
+                        {withdrawal.status === "processing" && <button type="button" disabled={busy} onClick={() => void processWithdrawal(withdrawal, "check")}>Check status</button>}
+                        {withdrawal.status !== "requested" && withdrawal.status !== "processing" && <small>{withdrawal.externalRef ?? withdrawal.transactionId ?? "—"}</small>}
+                      </td>
+                    </tr>)}
+                    {!withdrawals.length && <tr><td colSpan={6}><div className="dashboard-empty">No reseller withdrawals yet.</div></td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </section>
           </div>
         )}

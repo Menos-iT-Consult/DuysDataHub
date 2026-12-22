@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { BrandLogo } from "./brand-logo";
 import { ThemeProvider, ThemeToggle } from "./theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "DuysDataHub | Ghana data bundles & AFA",
   description: "Buy mobile data bundles and AFA registration for Ghana networks.",
+  icons: { icon: "/images/DuysDataHub%20Logo.png" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
@@ -16,9 +18,8 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         <ThemeProvider>
         <div className="topbar">
           <div className="container flex items-center justify-between">
-            <Link href="/" className="flex items-center gap-3 no-underline">
-              <span className="brand-mark">D</span>
-              <span className="site-brand-name text-lg font-extrabold tracking-tight">DuysDataHub</span>
+            <Link href="/" className="flex items-center no-underline">
+              <BrandLogo width={210} height={52} className="site-brand-logo" priority />
             </Link>
             <nav className="flex items-center gap-6 text-sm font-semibold text-[#53645a]">
               <ThemeToggle />

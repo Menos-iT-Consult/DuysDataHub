@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import { BrandLogo } from "@/app/brand-logo";
+import { NetworkLogo } from "@/app/network-logo";
 
 type StoreProduct = { code: string; name: string; kind: "data" | "afa"; dataAmount: string | null; price: string };
 type StoreNetwork = { id: string; name: string; products: StoreProduct[] };
@@ -33,6 +35,9 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
   const [message, setMessage] = useState("");
   const [orderRef, setOrderRef] = useState("");
   const [sandbox, setSandbox] = useState(false);
+  const [otpRequired, setOtpRequired] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [paymentPromptSent, setPaymentPromptSent] = useState(false);
 
   const network = networks.find((item) => item.id === networkId);
   const products = network?.products ?? [];
@@ -45,20 +50,63 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
       afa.region.trim().length > 1 && afa.occupation.trim().length > 1;
   }, [selected, accepted, busy, recipient, afa]);
 
-  async function beginPayment(ref: string) {
-    const response = await fetch(`/api/orders/${encodeURIComponent(ref)}/payment`, { method: "POST" });
+  async function beginPayment(ref: string, code?: string) {
+    const response = await fetch(`/api/orders/${encodeURIComponent(ref)}/payment`, {
+      method: "POST",
+      headers: code ? { "content-type": "application/json" } : undefined,
+      ...(code ? { body: JSON.stringify({ otpCode: code }) } : {}),
+    });
     const result = await response.json();
     if (!response.ok) {
       setMessage(`Order ${ref} is saved as pending payment, but checkout is unavailable: ${result.error}`);
       return;
     }
-    if (result.payment.sandbox) {
+    if (result.payment.otpRequired) {
+      setOtpRequired(true);
+      setPaymentPromptSent(false);
+      setMessage("Moolre sent a verification code by SMS. Enter it below to continue.");
+    } else if (result.payment.sandbox) {
       setSandbox(true);
       setMessage(`Sandbox payment is ready for ${ref}.`);
-    } else if (result.payment.checkoutUrl) {
-      window.location.assign(result.payment.checkoutUrl);
+    } else if (result.payment.promptSent) {
+      setOtpRequired(false);
+      setPaymentPromptSent(true);
+      setOtpCode("");
+      setMessage(result.payment.uncertain
+        ? "Moolre is still confirming the request. Do not retry; check the payment status shortly."
+        : "Payment prompt sent. Approve it on your phone, then check the order status.");
     } else {
       setMessage(`Payment initiated for ${ref}.`);
+    }
+  }
+
+  async function submitPaymentOtp() {
+    if (!orderRef || !otpCode.trim()) return;
+    setBusy(true);
+    try {
+      await beginPayment(orderRef, otpCode.trim());
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not verify the payment code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function checkPaymentStatus() {
+    if (!orderRef) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderRef)}/confirm-payment`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (result.status !== "pending") setPaymentPromptSent(false);
+      setMessage(result.status === "pending"
+        ? "Payment is still pending. Approve the prompt on your phone and check again."
+        : `Payment ${result.status}. Track order ${orderRef} for fulfillment updates.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not check the payment status.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -82,6 +130,9 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       setOrderRef(result.orderRef);
+      setOtpRequired(false);
+      setPaymentPromptSent(false);
+      setOtpCode("");
       setMessage("Order created. Preparing checkout…");
       await beginPayment(result.orderRef);
     } catch (error) {
@@ -109,7 +160,7 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
   return (
     <main className="public-store-layout">
       <header className="public-store-header">
-        <a href={`/store/${encodeURIComponent(storeSlug)}`} className="public-store-brand"><span>D</span><strong>{storeName}</strong></a>
+        <a href={`/store/${encodeURIComponent(storeSlug)}`} className="public-store-brand"><BrandLogo width={132} height={36} /><strong>{storeName}</strong></a>
         <span className="public-store-secure">Ghana data & AFA · Secure order checkout</span>
       </header>
       <section className="public-store-hero">
@@ -121,7 +172,7 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
           <div className="public-store-title"><div><p>AVAILABLE PRODUCTS</p><h2>Select a network</h2></div><span>Prices in GHS</span></div>
           <div className="public-store-networks">
             {networks.map((item) => <button key={item.id} type="button" className={networkId === item.id ? "active" : ""} onClick={() => { setNetworkId(item.id); setProductCode(""); }}>
-              <i className={`network-logo network-${item.id}`}>{item.name.slice(0, 1)}</i><strong>{item.name}</strong>
+              <NetworkLogo networkId={item.id} networkName={item.name} size={27} /><strong>{item.name}</strong>
             </button>)}
           </div>
           <div className="public-store-products">
@@ -149,6 +200,17 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
             <button type="submit" disabled={!canSubmit}>{busy ? "Preparing order…" : "Continue to payment"}</button>
           </form>
           {message && <div className="public-store-message" role="status">{message}</div>}
+          {otpRequired && <div className="public-store-otp">
+            <label>Moolre SMS verification code<input value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" autoComplete="one-time-code" /></label>
+            <button type="button" disabled={busy || otpCode.length < 4} onClick={() => void submitPaymentOtp()}>{busy ? "Verifying…" : "Verify and send payment prompt"}</button>
+          </div>}
+          {paymentPromptSent && <button className="public-store-sandbox" type="button" disabled={busy} onClick={() => void checkPaymentStatus()}>{busy ? "Checking…" : "Check payment status"}</button>}
+          {orderRef && !otpRequired && !paymentPromptSent && !sandbox && <button className="public-store-sandbox" type="button" disabled={busy} onClick={() => {
+            setBusy(true);
+            void beginPayment(orderRef)
+              .catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not retry payment."))
+              .finally(() => setBusy(false));
+          }}>{busy ? "Retrying…" : "Retry payment request"}</button>}
           {sandbox && <button className="public-store-sandbox" disabled={busy} onClick={() => void simulatePayment()}>Simulate sandbox payment</button>}
           {orderRef && <a className="public-store-track" href={`/orders/${encodeURIComponent(orderRef)}`}>View order {orderRef}</a>}
           <div className="public-store-refund"><strong>Before you pay</strong><span>Orders using customer-entered phone numbers or AFA information cannot be refunded or changed after submission, except for verified provider or system failures.</span></div>

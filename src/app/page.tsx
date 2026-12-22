@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
+import { BrandLogo } from "./brand-logo";
+import { NetworkLogo } from "./network-logo";
 import { ThemeToggle } from "./theme-provider";
 
 type Product = {
@@ -47,6 +49,9 @@ export default function HomePage() {
   const [message, setMessage] = useState("");
   const [orderRef, setOrderRef] = useState("");
   const [sandboxPayment, setSandboxPayment] = useState(false);
+  const [otpRequired, setOtpRequired] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [paymentPromptSent, setPaymentPromptSent] = useState(false);
   const [trackQuery, setTrackQuery] = useState("");
   const [tracked, setTracked] = useState<TrackedOrder[]>([]);
   const [catalogError, setCatalogError] = useState("");
@@ -110,6 +115,33 @@ export default function HomePage() {
       afa.region.trim().length > 1 && afa.occupation.trim().length > 1;
   }, [selected, accepted, loading, recipient, afa]);
 
+  async function beginPayment(ref: string, code?: string) {
+    const response = await fetch(`/api/orders/${encodeURIComponent(ref)}/payment`, {
+      method: "POST",
+      headers: code ? { "content-type": "application/json" } : undefined,
+      ...(code ? { body: JSON.stringify({ otpCode: code }) } : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Could not start payment.");
+    if (result.payment.otpRequired) {
+      setOtpRequired(true);
+      setPaymentPromptSent(false);
+      setMessage("Moolre sent a verification code by SMS. Enter it below to continue.");
+    } else if (result.payment.sandbox) {
+      setSandboxPayment(true);
+      setMessage(`Sandbox payment is ready for ${ref}.`);
+    } else if (result.payment.promptSent) {
+      setOtpRequired(false);
+      setPaymentPromptSent(true);
+      setOtpCode("");
+      setMessage(result.payment.uncertain
+        ? "Moolre is still confirming the request. Do not retry; check the payment status shortly."
+        : "Payment prompt sent. Approve it on your phone, then check the order status.");
+    } else {
+      setMessage(`Payment request for ${ref} is being processed.`);
+    }
+  }
+
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || !canSubmit) return;
@@ -132,23 +164,43 @@ export default function HomePage() {
       if (!response.ok) throw new Error(result.error ?? "Could not create the order.");
       setOrderRef(result.orderRef);
       setSandboxPayment(false);
+      setOtpRequired(false);
+      setPaymentPromptSent(false);
+      setOtpCode("");
       setMessage("Order created. Preparing your payment...");
-      const paymentResponse = await fetch(`/api/orders/${encodeURIComponent(result.orderRef)}/payment`, {
-        method: "POST",
-      });
-      const paymentResult = await paymentResponse.json();
-      if (!paymentResponse.ok) {
-        setMessage(`Order ${result.orderRef} is ready, but payment is not available yet: ${paymentResult.error}`);
-      } else if (paymentResult.payment.sandbox) {
-        setSandboxPayment(true);
-        setMessage(`Sandbox payment is ready for ${result.orderRef}.`);
-      } else if (paymentResult.payment.checkoutUrl) {
-        window.location.assign(paymentResult.payment.checkoutUrl);
-      } else {
-        setMessage(`Payment initiated. Track order ${result.orderRef} below.`);
-      }
+      await beginPayment(result.orderRef);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not create the order.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitPaymentOtp() {
+    if (!orderRef || !otpCode.trim()) return;
+    setLoading(true);
+    try {
+      await beginPayment(orderRef, otpCode.trim());
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not verify the payment code.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function checkPaymentStatus() {
+    if (!orderRef) return;
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderRef)}/confirm-payment`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (result.status !== "pending") setPaymentPromptSent(false);
+      setMessage(result.status === "pending"
+        ? "Payment is still pending. Approve the prompt on your phone and check again."
+        : `Payment ${result.status}. Track order ${orderRef} for fulfillment updates.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not check the payment status.");
     } finally {
       setLoading(false);
     }
@@ -196,8 +248,7 @@ export default function HomePage() {
       <aside className="store-sidebar">
         <div className="store-sidebar-head">
           <Link href="/" className="store-brand">
-            <span className="brand-mark">D</span>
-            <span><strong>DuysDataHub</strong><small>Ghana data & AFA</small></span>
+            <BrandLogo width={218} height={50} priority />
           </Link>
           <button
             type="button"
@@ -236,7 +287,7 @@ export default function HomePage() {
 
       <div className="store-main">
         <header className="store-hero">
-          <div className="store-hero-mark">D</div>
+          <BrandLogo width={78} height={34} className="store-hero-brand-logo" />
           <div className="store-hero-copy">
             <div className="store-greeting-row">
               <h1>{greeting}, Ghana!</h1>
@@ -280,9 +331,12 @@ export default function HomePage() {
               aria-pressed={networkId === network.id}
             >
               <span className="store-network-top">
-                <span className="network-logo" style={{ "--network-color": networkColors[network.id] ?? "#0c8b59" } as CSSProperties}>
-                  {network.id === "airteltigo" ? "AT" : network.name.slice(0, 1)}
-                </span>
+                <NetworkLogo
+                  networkId={network.id}
+                  networkName={network.name}
+                  size={48}
+                  style={{ "--network-color": networkColors[network.id] ?? "#0c8b59" } as CSSProperties}
+                />
                 <span className="store-network-tag">Available now</span>
               </span>
               <strong className="store-network-name">{network.name} data</strong>
@@ -328,9 +382,12 @@ export default function HomePage() {
           ) : (
             <>
               <div className="store-selected-network">
-                <span className="network-logo" style={{ "--network-color": networkColors[currentNetwork?.id ?? ""] ?? "#0c8b59" } as CSSProperties}>
-                  {currentNetwork?.id === "airteltigo" ? "AT" : currentNetwork?.name.slice(0, 1) ?? "D"}
-                </span>
+                <NetworkLogo
+                  networkId={currentNetwork?.id ?? ""}
+                  networkName={currentNetwork?.name ?? "Network"}
+                  size={36}
+                  style={{ "--network-color": networkColors[currentNetwork?.id ?? ""] ?? "#0c8b59" } as CSSProperties}
+                />
                 <div><strong>{currentNetwork?.name ?? "Select a network"}</strong><small>Current bundle selection</small></div>
                 <a href="#networks">Change network</a>
               </div>
@@ -417,6 +474,17 @@ export default function HomePage() {
               {message && <p className="break-words text-sm text-[#53645a]" role="status">{message}</p>}
               {orderRef && <p className="text-xs font-bold text-[#087147]">Order reference: {orderRef}</p>}
               {orderRef && <a className="text-sm font-bold text-[#087147] underline" href={`/orders/${encodeURIComponent(orderRef)}`}>View order receipt</a>}
+              {otpRequired && <div className="space-y-2">
+                <label className="block text-sm font-bold">Moolre SMS verification code
+                  <input className="field mt-2" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" autoComplete="one-time-code" required />
+                </label>
+                <button className="primary-button w-full" type="button" disabled={loading || otpCode.length < 4} onClick={() => void submitPaymentOtp()}>{loading ? "Verifying…" : "Verify and send payment prompt"}</button>
+              </div>}
+              {paymentPromptSent && <button className="primary-button w-full" type="button" disabled={loading} onClick={() => void checkPaymentStatus()}>{loading ? "Checking…" : "Check payment status"}</button>}
+              {orderRef && !otpRequired && !paymentPromptSent && !sandboxPayment && <button className="primary-button w-full" type="button" disabled={loading} onClick={() => {
+                setLoading(true);
+                void beginPayment(orderRef).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not retry payment.")).finally(() => setLoading(false));
+              }}>{loading ? "Retrying…" : "Retry payment request"}</button>}
               {sandboxPayment && <button className="w-full rounded-xl border border-[#d4dfd7] bg-white px-4 py-3 text-sm font-bold text-[#087147]" type="button" disabled={loading} onClick={simulateSandboxPayment}>Simulate sandbox payment</button>}
             </form>
           ) : (

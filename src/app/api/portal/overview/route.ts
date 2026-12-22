@@ -7,7 +7,8 @@ export async function GET() {
     return Response.json({ error: "Partner access is required." }, { status: 403 });
   }
 
-  const [orders, ledger, apiKeys, productCount, spend, storeOrderCount, earnings, earningTotal] = await Promise.all([
+  const [orders, ledger, apiKeys, productCount, spend, storeOrderCount, earnings, earningTotal,
+    reservedWithdrawals, paidWithdrawals, feeWithdrawals, withdrawals, minimumSetting] = await Promise.all([
     prisma.order.findMany({
       where: { OR: [{ userId: user.id }, { storeOwnerId: user.id }] },
       orderBy: { createdAt: "desc" },
@@ -34,7 +35,32 @@ export async function GET() {
       include: { order: { select: { ref: true } } },
     }),
     prisma.resellerEarning.aggregate({ where: { resellerId: user.id }, _sum: { amount: true } }),
+    prisma.resellerWithdrawal.aggregate({
+      where: { resellerId: user.id, status: { in: ["requested", "processing"] } },
+      _sum: { amount: true },
+    }),
+    prisma.resellerWithdrawal.aggregate({
+      where: { resellerId: user.id, status: "paid" },
+      _sum: { amount: true },
+    }),
+    prisma.resellerWithdrawal.aggregate({
+      where: { resellerId: user.id, status: { in: ["paid", "reversed"] } },
+      _sum: { fee: true },
+    }),
+    prisma.resellerWithdrawal.findMany({
+      where: { resellerId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    prisma.platformSetting.findUnique({ where: { key: "reseller_withdrawal_minimum_ghs" } }),
   ]);
+  const availableEarnings = Math.max(
+    0,
+    Number(earningTotal._sum.amount ?? 0) -
+      Number(reservedWithdrawals._sum.amount ?? 0) -
+    Number(paidWithdrawals._sum.amount ?? 0) -
+    Number(feeWithdrawals._sum.fee ?? 0),
+  ).toFixed(2);
 
   return Response.json({
     account: {
@@ -49,6 +75,8 @@ export async function GET() {
       spend: spend._sum.price?.toFixed(2) ?? "0.00",
       productCount,
       earnings: earningTotal._sum.amount?.toFixed(2) ?? "0.00",
+      availableEarnings,
+      minimumWithdrawal: minimumSetting?.value ?? "1.00",
     },
     orders: orders.map((order) => ({
       ref: order.ref,
@@ -73,6 +101,17 @@ export async function GET() {
       orderRef: earning.order.ref,
       amount: earning.amount.toFixed(2),
       createdAt: earning.createdAt.toISOString(),
+    })),
+    withdrawals: withdrawals.map((withdrawal) => ({
+      id: withdrawal.id,
+      amount: withdrawal.amount.toFixed(2),
+      fee: withdrawal.fee.toFixed(2),
+      channel: withdrawal.channel,
+      receiver: `••••••${withdrawal.receiver.slice(-4)}`,
+      receiverName: withdrawal.receiverName,
+      status: withdrawal.status,
+      failureReason: withdrawal.failureReason,
+      createdAt: withdrawal.createdAt.toISOString(),
     })),
   });
 }

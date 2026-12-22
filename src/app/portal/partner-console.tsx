@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ThemeToggle } from "@/app/theme-provider";
+import { BrandLogo } from "@/app/brand-logo";
 
 type Tab = "overview" | "place" | "orders" | "wallet" | "store" | "api";
 type Overview = {
   account: { id: string; name: string | null; email: string; role: string; balance: string };
-  stats: { orderCount: number; spend: string; productCount: number; earnings: string };
+  stats: { orderCount: number; spend: string; productCount: number; earnings: string; availableEarnings: string; minimumWithdrawal: string };
   orders: Array<{ ref: string; status: string; recipient: string; amount: string; network: string; product: string; createdAt: string }>;
   ledger: Array<{ id: string; amount: string; kind: string; reference: string; description: string; createdAt: string }>;
   apiKeys: Array<{ id: string; name: string; prefix: string; scopes: string[]; lastUsedAt: string | null; createdAt: string }>;
   earnings: Array<{ id: string; orderRef: string; amount: string; createdAt: string }>;
+  withdrawals: Array<{ id: string; amount: string; fee: string; channel: string; receiver: string; receiverName: string; status: string; failureReason: string | null; createdAt: string }>;
 };
 type CatalogProduct = { code: string; name: string; kind: string; dataAmount: string | null; price: string };
 type Network = { id: string; name: string; products: CatalogProduct[] };
@@ -33,6 +35,8 @@ export function PartnerConsole() {
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyScopes, setNewKeyScopes] = useState(["catalog:read", "orders:create", "orders:read", "wallet:read"]);
   const [issuedToken, setIssuedToken] = useState("");
+  const [withdrawal, setWithdrawal] = useState({ amount: "", channel: "MTN", receiver: "" });
+  const [verifiedRecipientName, setVerifiedRecipientName] = useState("");
 
   const refresh = useCallback(async () => {
     const [overviewResponse, catalogResponse, storeResponse, pricesResponse] = await Promise.all([
@@ -155,6 +159,37 @@ export function PartnerConsole() {
     }
   }
 
+  async function requestWithdrawal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/portal/withdrawals", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...withdrawal,
+          ...(verifiedRecipientName ? { confirmedRecipientName: verifiedRecipientName } : {}),
+        }),
+      });
+      const result = await response.json();
+      if (result.requiresConfirmation && result.recipientName) {
+        setVerifiedRecipientName(result.recipientName);
+        setMessage(`Confirm that ${result.recipientName} is the account holder before requesting this withdrawal.`);
+        return;
+      }
+      if (!response.ok) throw new Error(result.error);
+      setMessage(`Withdrawal request created for GH₵ ${result.amount}. Operations must approve it before payout.`);
+      setWithdrawal({ amount: "", channel: "MTN", receiver: "" });
+      setVerifiedRecipientName("");
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not request a withdrawal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/");
@@ -168,7 +203,7 @@ export function PartnerConsole() {
   return (
     <div className="partner-layout">
       <aside className="partner-sidebar">
-        <div className="admin-sidebar-brand"><span className="brand-mark">D</span><strong>Duys Partner</strong></div>
+        <div className="admin-sidebar-brand"><BrandLogo width={132} height={36} /><strong>Partner</strong></div>
         <section className="partner-sidebar-wallet">
           <span>WALLET BALANCE</span>
           <strong>GH₵ {data?.account.balance ?? "0.00"}</strong>
@@ -211,7 +246,7 @@ export function PartnerConsole() {
             <div className="metric-grid">
               <Metric label="Wallet balance" value={`GH₵ ${data?.account.balance ?? "0.00"}`} detail="Available for orders" accent="green" />
               <Metric label="All orders" value={String(data?.stats.orderCount ?? 0)} detail="Wallet and storefront orders" accent="blue" />
-              <Metric label="Store earnings" value={`GH₵ ${data?.stats.earnings ?? "0.00"}`} detail="Delivered storefront orders" accent="purple" />
+              <Metric label="Available earnings" value={`GH₵ ${data?.stats.availableEarnings ?? "0.00"}`} detail={`Minimum payout GH₵ ${data?.stats.minimumWithdrawal ?? "1.00"}`} accent="purple" />
               <Metric label="Catalog items" value={String(data?.stats.productCount ?? 0)} detail="Available products" accent="orange" />
             </div>
             <section className="dashboard-panel">
@@ -253,9 +288,33 @@ export function PartnerConsole() {
         )}
 
         {tab === "wallet" && (
-          <div className="dashboard-grid-wide">
-            <section className="dashboard-panel"><PanelTitle title="Ledger balance" detail="Immutable transaction history" /><div className="partner-balance">GH₵ {data?.account.balance ?? "0.00"}</div></section>
-            <section className="dashboard-panel"><PanelTitle title="Ledger entries" detail="Credits, debits and adjustments" /><div className="ledger-list">{data?.ledger.map((entry) => <div key={entry.id}><span className={Number(entry.amount) >= 0 ? "credit" : "debit"}>{entry.amount.startsWith("-") ? "" : "+"}GH₵ {entry.amount}</span><div><strong>{entry.kind.replaceAll("_", " ")}</strong><small>{entry.reference} · {new Date(entry.createdAt).toLocaleString()}</small></div></div>)}</div></section>
+          <div className="dashboard-stack">
+            <div className="dashboard-grid-wide">
+              <section className="dashboard-panel"><PanelTitle title="Prepaid wallet" detail="Available for reseller orders" /><div className="partner-balance">GH₵ {data?.account.balance ?? "0.00"}</div></section>
+              <section className="dashboard-panel"><PanelTitle title="Store earnings" detail="Available after completed withdrawals and fees" /><div className="partner-balance">GH₵ {data?.stats.availableEarnings ?? "0.00"}</div><p className="dashboard-help">Total earned: GH₵ {data?.stats.earnings ?? "0.00"} · Minimum withdrawal: GH₵ {data?.stats.minimumWithdrawal ?? "1.00"}</p></section>
+            </div>
+            <div className="dashboard-grid-wide">
+              <section className="dashboard-panel">
+                <PanelTitle title="Request a withdrawal" detail="Moolre mobile money payout; operations approval required" />
+                <form className="dashboard-form" onSubmit={requestWithdrawal}>
+                  <label>Amount (GHS)<input type="number" min={data?.stats.minimumWithdrawal ?? "1"} max={data?.stats.availableEarnings ?? "0"} step="0.01" value={withdrawal.amount} onChange={(event) => setWithdrawal({ ...withdrawal, amount: event.target.value })} required /></label>
+                  <label>Mobile money network<select value={withdrawal.channel} onChange={(event) => { setWithdrawal({ ...withdrawal, channel: event.target.value, receiver: "" }); setVerifiedRecipientName(""); }}><option value="MTN">MTN</option><option value="TELECEL">Telecel</option><option value="AT">AirtelTigo</option></select></label>
+                  <label>Recipient mobile number<input value={withdrawal.receiver} onChange={(event) => { setWithdrawal({ ...withdrawal, receiver: event.target.value.replace(/[\s()-]/g, "") }); setVerifiedRecipientName(""); }} placeholder="0240000000" inputMode="tel" required /></label>
+                  {verifiedRecipientName && <div className="policy-box p-3 text-xs leading-5"><strong>Verified account holder:</strong> {verifiedRecipientName}. By submitting, you confirm this is your account.</div>}
+                  <p className="dashboard-help">Moolre’s actual transfer fee is recorded after payout and deducted from your earnings.</p>
+                  <button className="dashboard-primary" disabled={busy || Number(withdrawal.amount) > Number(data?.stats.availableEarnings ?? 0)}>{busy ? "Submitting…" : verifiedRecipientName ? "Confirm and request withdrawal" : "Verify recipient"}</button>
+                </form>
+              </section>
+              <section className="dashboard-panel">
+                <PanelTitle title="Withdrawal history" detail="Status and settlement amounts" />
+                <div className="ledger-list">{data?.withdrawals.map((item) => <div key={item.id}>
+                  <span className="debit">−GH₵ {item.amount}</span>
+                  <div><strong>{item.status.replaceAll("_", " ")} · {item.channel} · {item.receiver}</strong><small>{item.receiverName} · Fee GH₵ {item.fee} · {new Date(item.createdAt).toLocaleString()}{item.failureReason ? ` · ${item.failureReason}` : ""}</small></div>
+                </div>)}
+                {!data?.withdrawals.length && <div className="dashboard-empty">No withdrawal requests yet.</div>}</div>
+              </section>
+            </div>
+            <section className="dashboard-panel"><PanelTitle title="Prepaid wallet ledger" detail="Immutable transaction history" /><div className="ledger-list">{data?.ledger.map((entry) => <div key={entry.id}><span className={Number(entry.amount) >= 0 ? "credit" : "debit"}>{entry.amount.startsWith("-") ? "" : "+"}GH₵ {entry.amount}</span><div><strong>{entry.kind.replaceAll("_", " ")}</strong><small>{entry.reference} · {new Date(entry.createdAt).toLocaleString()}</small></div></div>)}</div></section>
           </div>
         )}
 
@@ -266,7 +325,7 @@ export function PartnerConsole() {
               <form className="dashboard-form store-profile-form" onSubmit={saveStore}>
                 <label>Store name<input value={storeProfile.storeName} onChange={(event) => setStoreProfile({ ...storeProfile, storeName: event.target.value })} maxLength={80} required /></label>
                 <label>Username / store link<input value={storeProfile.storeSlug} onChange={(event) => setStoreProfile({ ...storeProfile, storeSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} maxLength={30} required /><small>Your username is also your public store address and login name. <a className="store-preview-link" href={`/store/${encodeURIComponent(storeProfile.storeSlug)}`} target="_blank" rel="noreferrer">Preview /store/{storeProfile.storeSlug}</a></small></label>
-                <div className="policy-box p-3 text-xs leading-5">Your public prices must be at least the admin-set agent price. Customers pay through the platform checkout; earnings are credited only after successful delivery. Moolre checkout must be configured before real payments can be accepted.</div>
+                <div className="policy-box p-3 text-xs leading-5">Your public prices must be at least the admin-set agent price. Customers pay through Moolre; earnings are credited only after successful delivery and can be requested for withdrawal from your wallet.</div>
                 <div><button className="dashboard-primary" disabled={busy}>{busy ? "Saving…" : "Save storefront and prices"}</button></div>
               </form>
             </section>
@@ -282,7 +341,7 @@ export function PartnerConsole() {
                 {!storeProducts.length && <div className="dashboard-empty">No active catalog products are available.</div>}
               </div>
               <div className="store-earnings-list">
-                <PanelTitle title="Recent delivered earnings" detail={`Available earnings: GH₵ ${data?.stats.earnings ?? "0.00"}`} />
+                <PanelTitle title="Recent delivered earnings" detail={`Available for withdrawal: GH₵ ${data?.stats.availableEarnings ?? "0.00"}`} />
                 {data?.earnings.map((earning) => <div key={earning.id}><span>GH₵ {earning.amount}</span><small>{earning.orderRef} · {new Date(earning.createdAt).toLocaleString()}</small></div>)}
                 {!data?.earnings.length && <div className="dashboard-empty">Store earnings appear after customer orders are delivered.</div>}
               </div>

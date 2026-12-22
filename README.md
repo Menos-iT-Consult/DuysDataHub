@@ -37,13 +37,15 @@ The seed catalog is **demonstration data**. Prices and AFA product availability 
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `APP_URL` | Canonical public application URL used in payment return links; same-origin checks use the current request host so Vercel deployment aliases work |
+| `APP_URL` | Canonical public application URL to register as the Moolre callback/webhook base; same-origin checks use the current request host so Vercel deployment aliases work |
 | `SESSION_SECRET` | Reserved for signed user sessions; use a random 32+ character secret |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | One-time first-super-admin bootstrap credentials; remove the password after account creation |
 | `API_KEY_PEPPER` | Secret pepper used for SHA-256 API-key hashes |
 | `PAYMENT_PROVIDER` | Set to `mock` only for local sandboxing; defaults to Moolre |
-| `MOOLRE_WEBHOOK_SECRET` | HMAC-SHA256 secret for `X-Moolre-Signature` |
-| `MOOLRE_BASE_URL`, `MOOLRE_API_KEY`, `MOOLRE_ACCOUNT_NUMBER` | Provider credentials for a future verified Moolre adapter |
+| `MOOLRE_BASE_URL` | Moolre API root; defaults to `https://api.moolre.com`, use `https://sandbox.moolre.com` for sandbox |
+| `MOOLRE_API_USER`, `MOOLRE_PUBLIC_KEY`, `MOOLRE_ACCOUNT_NUMBER` | Wallet-specific credentials used for collections, payment status, and recipient validation |
+| `MOOLRE_API_KEY` | Private wallet API key used only for ops-approved reseller payouts |
+| `MOOLRE_WEBHOOK_SECRET` | Wallet secret for verifying signed Moolre callbacks and payout webhooks |
 | `MOOLRE_AUTO_CONFIRM_LIMIT` | GHS threshold above which a paid event requires status confirmation (default `500`) |
 | `FULFILLMENT_PROVIDER` | Set to `mock` only for local sandboxing; defaults to Gigzhub |
 | `GIGZHUB_BASE_URL` | Documented Gigzhub API root (`https://gigzhub.net/api/v1`) |
@@ -51,11 +53,13 @@ The seed catalog is **demonstration data**. Prices and AFA product availability 
 | `WORKER_POLL_INTERVAL_MS` | Worker idle poll interval; minimum 250ms |
 | `CRON_SECRET` | Bearer secret protecting the Vercel scheduled worker endpoint |
 
-Never commit `.env` or use mock providers in production. The Moolre webhook accepts a hex HMAC-SHA256 signature (optionally prefixed with `sha256=`) over the exact raw request bytes. Set webhook secrets independently of API keys.
+Never commit `.env` or use mock providers in production. Moolre signs callbacks and webhooks with `X-Moolre-Signature: t=<unix>,v1=<hex>`; verification uses HMAC-SHA256 over `<t>.<exact raw request bytes>` and rejects timestamps more than five minutes old.
 
 ### Provider integration status
 
-The provider interfaces isolate payment and fulfillment operations. Moolre webhook verification and event idempotency are implemented, but no undocumented Moolre checkout or status-check endpoint is assumed. The checkout adapter returns an explicit service-unavailable error until the exact Moolre endpoint, authentication, and request/response contract are verified and implemented.
+The Moolre adapter uses the documented Mobile Money Collection and Payment Status endpoints. First-time payer verification is handled with the documented TP14/TP17 OTP sequence; the payment prompt uses an idempotency key after verification. Orders are paid and dispatched only after a signed callback or a matching Moolre status result. Signed webhook events are deduplicated and payout outcomes are reconciled against withdrawal requests.
+
+Reseller withdrawals are held from the available-earnings balance while pending, require operations approval, and are sent with Moolre's documented Validate Name and Initiate Transfer APIs. The actual Moolre transfer fee is recorded after the payout result and deducted from the reseller's earnings. To initiate payouts, Moolre requires a private API key and a server IP allowlisted for disbursements. Configure a stable outbound IP for the app/worker and allowlist it in the matching Moolre API Service. For Vercel deployments, confirm static egress is available for the project's plan before enabling payouts. Configure Moolre wallet webhooks to `https://<APP_URL>/api/webhooks/moolre` for payout events; callbacks and webhooks share the same wallet signing secret.
 
 Gigzhub data orders use the documented `GET /offers`, `POST /order/:network`, and `GET /order/status/:identifier` endpoints. The API key must be obtained privately from Gigzhub; the published Postman collection exposes a sample key, which must not be used and should be rotated by Gigzhub if it is valid. Order callbacks are not consumed because the published docs do not specify their signature or payload contract; data-order status is polled instead. The documented AFA registration endpoint accepts MTN only and does not document a status lookup, so accepted registrations remain in `dispatching` for operations follow-up. No undocumented callback or status behavior is assumed.
 
@@ -101,7 +105,7 @@ API-key callers may manage HMAC-signed customer webhooks with `GET/POST /api/v1/
 
 Partner and operations sessions use scrypt password hashes and an 8-hour signed HttpOnly/SameSite cookie. `/login` provides a sign-in/sign-up switch; `/register` redirects to the sign-up view for backwards compatibility. Self-service registration creates an `agent` account only, applies rate limits, and signs the user in automatically. Agents choose a unique username at signup; it is also their public store slug and can be used instead of email to sign in. Existing partners can claim a username in the storefront settings. B2B and administrator roles remain available only through operations provisioning. The theme toggle saves the user's light/dark preference in browser storage. The first super-admin is created using the one-time bootstrap script. Operations routes are role-gated and same-origin checked; the console supports failed-dispatch retry and ledger adjustments. Catalog and account management endpoints are also under `/api/admin`.
 
-Agents and B2B resellers can configure a public storefront from `/portal` at `/store/<slug>`, set customer prices, and issue/revoke up to five API keys. Store prices are recalculated and checked server-side and cannot fall below the current admin-configured agent tier price (or retail price when no agent tier exists). A delivered storefront order records the difference between the customer price and that admin reference in the append-only reseller earnings ledger. Customer Moolre checkout remains unavailable until its verified checkout contract is implemented; storefront orders stay pending payment and are not dispatched without confirmed payment. Earnings are tracked in the portal but require an operations settlement process before payout.
+Agents and B2B resellers can configure a public storefront from `/portal` at `/store/<slug>`, set customer prices, and issue/revoke up to five API keys. Store prices are recalculated and checked server-side and cannot fall below the current admin-configured agent tier price (or retail price when no agent tier exists). A delivered storefront order records the difference between the customer price and that admin reference in the append-only reseller earnings ledger. Resellers can request Moolre mobile-money withdrawals from the wallet portal after confirming the validated account holder name. Operations approves each payout; the minimum withdrawal amount is configurable from the admin Settlements panel.
 
 ## Data integrity and operations
 
@@ -117,7 +121,7 @@ Agents and B2B resellers can configure a public storefront from `/portal` at `/s
 1. Provision PostgreSQL and apply migrations with `npm run db:deploy`.
 2. Set production secrets through the deployment platform's secret manager; set `APP_URL` and `API_KEY_PEPPER`.
 3. Seed and review the catalog, update tier prices and provider product mappings, and verify all sample prices before publishing.
-4. Configure a newly issued private `GIGZHUB_API_KEY` in the deployment secret manager. Verify offer slugs and prices with Gigzhub before processing real orders. Moolre checkout still requires its official endpoint and request contract before guest payments can go live.
+4. Configure a newly issued private `GIGZHUB_API_KEY` and the Moolre wallet credentials in the deployment secret manager. Verify offer slugs/prices with Gigzhub and complete a low-value Moolre sandbox payment before launch.
 5. Configure HTTPS, rate limiting at the edge, webhook signature secrets, trusted-proxy IP handling, and backups.
 6. Deploy the Next.js app and a separate worker process (`npm run worker`). Monitor dead-letter jobs and provider event logs. Run migrations as a release step, not at app startup.
 
@@ -132,10 +136,10 @@ The Next.js app and API can be deployed directly on Vercel. Vercel does not run 
 5. Before sending traffic to a deployment, run `npm run db:deploy` locally or in a release CI job with `DATABASE_URL` pointing to the exact production database. Confirm the command succeeds before deploying application code; migrations are not run at build time or at serverless cold starts. If Prisma reports a failed migration, recover its state and clean up any partial schema changes before retrying. This includes the reseller storefront schema migration.
 6. Seed the catalog once with `npm run db:seed`, review every price, and configure `ADMIN_EMAIL` / `ADMIN_PASSWORD` in local `.env` before running `npm run bootstrap:admin`. For Vercel, add them as project environment variables, run the bootstrap from a secure shell with the production database URL, then remove `ADMIN_PASSWORD` from Vercel after sign-in is verified.
 7. Deploy; Vercel Cron will send requests to `/api/cron/process-jobs` with `CRON_SECRET`. The route verifies the bearer secret and also rejects anonymous direct invocation. Vercel's hosted Cron must remain enabled on a supported plan.
-8. Configure Moolre's webhook URL only after confirming its signing contract. Gigzhub callbacks are not configured; data-order status uses the documented polling endpoint.
+8. Configure the Moolre wallet callback/webhook URL as `https://<APP_URL>/api/webhooks/moolre`, and set the matching wallet secret as `MOOLRE_WEBHOOK_SECRET`. Enable wallet webhooks for payout outcomes. Before enabling automatic payouts, allowlist the server's stable outbound IP for disbursements and test the complete approval/status flow in sandbox.
 
 For local development, use `npm run worker` as the background process. On Vercel Hobby, the daily cron processes up to 20 database jobs per invocation; this is not suitable for timely order fulfillment. Upgrade to Vercel Pro and change the schedule in `vercel.json` to `*/5 * * * *` or `*/1 * * * *` for lower dispatch latency, or run a separate always-on worker if high-volume immediate fulfillment is required.
 
 ## Current scope notes
 
-This repository is the initial production-oriented vertical slice, not a finished production launch. Account login, RBAC, wallet-backed B2B orders, ops retry/adjustment, API-key provisioning endpoints, and outbound webhooks are included. The admin experience is intentionally minimal; verify business approval procedures, configure a newly issued Gigzhub key, and complete the Moolre checkout contract before launch.
+This repository is the initial production-oriented vertical slice, not a finished production launch. Account login, RBAC, wallet-backed B2B orders, ops retry/adjustment, API-key provisioning endpoints, Moolre payment collection, and reseller payout controls are included. Before launch, configure live provider credentials securely, recover/apply all database migrations, validate product catalog/provider mappings, and verify Moolre's callback and disbursement settings.
