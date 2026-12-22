@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { BrandLogo } from "./brand-logo";
 import { NetworkLogo } from "./network-logo";
@@ -25,6 +25,15 @@ type TrackedOrder = {
   product: { name: string; network: { name: string } };
 };
 
+const emptyAfaDetails = {
+  fullName: "",
+  ghanaCardNumber: "",
+  dateOfBirth: "",
+  location: "",
+  region: "",
+  occupation: "",
+};
+
 const networkColors: Record<string, string> = {
   mtn: "#f6c445",
   telecel: "#e34c58",
@@ -34,16 +43,10 @@ const networkColors: Record<string, string> = {
 export default function HomePage() {
   const [networks, setNetworks] = useState<Network[]>([]);
   const [networkId, setNetworkId] = useState("");
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
   const [recipient, setRecipient] = useState("");
-  const [afa, setAfa] = useState({
-    fullName: "",
-    ghanaCardNumber: "",
-    dateOfBirth: "",
-    location: "",
-    region: "",
-    occupation: "",
-  });
+  const [afa, setAfa] = useState(emptyAfaDetails);
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -60,6 +63,9 @@ export default function HomePage() {
   const [greeting, setGreeting] = useState("Welcome");
   const [today, setToday] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const orderDialogRef = useRef<HTMLElement>(null);
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
 
   useEffect(() => {
     const now = new Date();
@@ -83,13 +89,24 @@ export default function HomePage() {
   }, []);
 
   const currentNetwork = networks.find((network) => network.id === networkId);
-  const dataProducts = currentNetwork?.products.filter((product) => product.kind === "data") ?? [];
-  const afaProducts = currentNetwork?.products.filter((product) => product.kind === "afa") ?? [];
+
+  function resetOrderForm() {
+    setSelected(null);
+    setRecipient("");
+    setAfa(emptyAfaDetails);
+    setAccepted(false);
+    setMessage("");
+    setOrderRef("");
+    setSandboxPayment(false);
+    setOtpRequired(false);
+    setOtpCode("");
+    setPaymentPromptSent(false);
+  }
 
   function chooseNetwork(id: string) {
     setNetworkId(id);
-    setSelected(null);
-    document.getElementById("bundle-picker")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    resetOrderForm();
+    setOrderModalOpen(true);
   }
 
   function chooseAfa() {
@@ -97,13 +114,52 @@ export default function HomePage() {
     const product = mtn?.products.find((item) => item.kind === "afa");
     if (!mtn || !product) return;
     setNetworkId(mtn.id);
+    resetOrderForm();
     setSelected(product);
+    setOrderModalOpen(true);
+  }
+
+  function chooseProduct(code: string) {
+    setSelected(currentNetwork?.products.find((product) => product.code === code) ?? null);
     setAccepted(false);
     setMessage("");
-    window.setTimeout(() => {
-      document.getElementById("afa-picker")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 0);
+    setOrderRef("");
+    setSandboxPayment(false);
+    setOtpRequired(false);
+    setOtpCode("");
+    setPaymentPromptSent(false);
   }
+
+  useEffect(() => {
+    if (!orderModalOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !loadingRef.current) {
+        setOrderModalOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = orderDialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), select:not(:disabled), input:not(:disabled), a[href]',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [orderModalOpen]);
 
   const canSubmit = useMemo(() => {
     if (!selected || !accepted || loading) return false;
@@ -272,7 +328,7 @@ export default function HomePage() {
         <nav id="store-main-nav" className={`store-nav ${mobileNavOpen ? "open" : ""}`} aria-label="Main navigation">
           <a className="active" href="#networks" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">◉</span> Buy data</a>
           {networks.some((item) => item.products.some((product) => product.kind === "afa")) && (
-            <a href="#afa-picker" onClick={(event) => { event.preventDefault(); setMobileNavOpen(false); chooseAfa(); }}><span aria-hidden="true">▣</span> AFA registration</a>
+            <a href="#networks" onClick={(event) => { event.preventDefault(); setMobileNavOpen(false); chooseAfa(); }}><span aria-hidden="true">▣</span> AFA registration</a>
           )}
           <a href="#track-order" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">⌕</span> Track order</a>
           <Link href="/login" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">♙</span> Partner sign in</Link>
@@ -316,7 +372,7 @@ export default function HomePage() {
           <div>
             <span className="eyebrow">QUICK START</span>
             <h2>Buy data</h2>
-            <p>Pick a network to see its available bundles.</p>
+            <p>Pick a network to choose an offer and order.</p>
           </div>
           <a className="text-link" href="#track-order">Track an existing order <span aria-hidden="true">→</span></a>
         </div>
@@ -326,9 +382,10 @@ export default function HomePage() {
             <button
               type="button"
               key={network.id}
-              className={`store-network-card network-${network.id} ${networkId === network.id ? "selected" : ""}`}
+              className={`store-network-card network-${network.id} ${orderModalOpen && networkId === network.id ? "selected" : ""}`}
               onClick={() => chooseNetwork(network.id)}
-              aria-pressed={networkId === network.id}
+              aria-haspopup="dialog"
+              aria-expanded={orderModalOpen && networkId === network.id}
             >
               <span className="store-network-top">
                 <NetworkLogo
@@ -341,7 +398,7 @@ export default function HomePage() {
               </span>
               <strong className="store-network-name">{network.name} data</strong>
               <span className="store-network-detail">{network.products.filter((item) => item.kind === "data").length} bundles to choose from</span>
-              <span className="store-network-cta">{networkId === network.id ? "Selected" : "Buy now"} <b aria-hidden="true">→</b></span>
+              <span className="store-network-cta">Buy now <b aria-hidden="true">→</b></span>
             </button>
           ))}
           {!networks.length && !catalogError && (
@@ -365,138 +422,126 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section id="bundle-picker" className="store-order-section scroll-mt-6">
-        <div>
-          <div className="store-section-heading">
-            <div>
-              <span className="eyebrow">AVAILABLE PRODUCTS</span>
-              <h2 className="mt-1 text-xl font-extrabold">Choose your bundle</h2>
-              <p className="mt-1 text-sm text-[#64746b]">Select a network and product to continue.</p>
-            </div>
-            <span className="store-currency">GHS <span>·</span> Ghana</span>
-          </div>
-          {catalogError ? (
-            <div className="soft-card p-5 text-sm text-[#64746b]">{catalogError}</div>
-          ) : !networks.length ? (
-            <div className="soft-card p-5 text-sm text-[#64746b]">Loading available products…</div>
-          ) : (
-            <>
-              <div className="store-selected-network">
+      {orderModalOpen && currentNetwork && (
+        <div
+          className="store-order-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !loading) setOrderModalOpen(false);
+          }}
+        >
+          <section
+            className={`store-order-modal network-${currentNetwork.id}`}
+            ref={orderDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="store-order-modal-title"
+            aria-describedby="store-order-modal-description"
+          >
+            <header className="store-order-modal-header">
+              <div className="store-order-modal-network">
                 <NetworkLogo
-                  networkId={currentNetwork?.id ?? ""}
-                  networkName={currentNetwork?.name ?? "Network"}
-                  size={36}
-                  style={{ "--network-color": networkColors[currentNetwork?.id ?? ""] ?? "#0c8b59" } as CSSProperties}
+                  networkId={currentNetwork.id}
+                  networkName={currentNetwork.name}
+                  size={44}
+                  style={{ "--network-color": networkColors[currentNetwork.id] ?? "#0c8b59" } as CSSProperties}
                 />
-                <div><strong>{currentNetwork?.name ?? "Select a network"}</strong><small>Current bundle selection</small></div>
-                <a href="#networks">Change network</a>
+                <div>
+                  <span className="eyebrow">GUEST CHECKOUT</span>
+                  <h2 id="store-order-modal-title">{currentNetwork.name} offers</h2>
+                </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {dataProducts.map((product) => (
-                  <button
-                    type="button"
-                    key={product.code}
-                    className="product-card text-left"
-                    onClick={() => { setSelected(product); setAccepted(false); setMessage(""); }}
-                    aria-pressed={selected?.code === product.code}
-                    style={selected?.code === product.code ? { borderColor: "#0c8b59", boxShadow: "0 0 0 2px #cce8d5" } : undefined}
-                  >
-                    <span className="text-xs font-bold uppercase tracking-wide text-[#64746b]">{product.dataAmount ?? "Data bundle"}</span>
-                    <span className="mt-2 block text-lg font-extrabold">{product.name}</span>
-                    <span className="mt-2 block text-2xl font-black text-[#087147]">GH₵ {product.price}</span>
-                  </button>
-                ))}
-              </div>
-              {afaProducts.length > 0 && (
-                <div id="afa-picker" className="mt-7 scroll-mt-6">
-                  <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wide text-[#64746b]">AFA registration</h3>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {afaProducts.map((product) => (
-                      <button
-                        type="button"
-                        key={product.code}
-                        className="product-card text-left"
-                        onClick={() => { setSelected(product); setAccepted(false); setMessage(""); }}
-                        aria-pressed={selected?.code === product.code}
-                        style={selected?.code === product.code ? { borderColor: "#0c8b59", boxShadow: "0 0 0 2px #cce8d5" } : undefined}
-                      >
-                        <span className="text-lg font-extrabold">{product.name}</span>
-                        <span className="mt-2 block text-2xl font-black text-[#087147]">GH₵ {product.price}</span>
-                      </button>
-                    ))}
-                  </div>
+              <button
+                type="button"
+                className="store-order-modal-close"
+                aria-label="Close order dialog"
+                disabled={loading}
+                onClick={() => setOrderModalOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <p id="store-order-modal-description" className="store-order-modal-description">
+              Choose an offer and enter the beneficiary number to place your order.
+            </p>
+            <form className="store-order-modal-form" onSubmit={submitOrder}>
+              <label>
+                Select an offer
+                <select
+                  className="field"
+                  value={selected?.code ?? ""}
+                  onChange={(event) => chooseProduct(event.target.value)}
+                  autoFocus
+                  required
+                >
+                  <option value="" disabled>Choose an offer</option>
+                  {currentNetwork.products.map((product) => (
+                    <option key={product.code} value={product.code}>
+                      {product.name}{product.dataAmount && product.dataAmount !== product.name ? ` · ${product.dataAmount}` : ""} · GH₵ {product.price}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selected && (
+                <div className="store-order-modal-summary">
+                  <span>{selected.kind === "afa" ? "AFA registration" : selected.dataAmount ?? selected.name}</span>
+                  <strong>GH₵ {selected.price}</strong>
                 </div>
               )}
-            </>
-          )}
-        </div>
-
-        <aside className="store-order-card">
-          <h2 className="text-xl font-extrabold">Your order</h2>
-          <p className="mt-1 text-sm text-[#64746b]">No account or app required.</p>
-          {selected ? (
-            <form className="mt-5 space-y-4" onSubmit={submitOrder}>
-              <div className="rounded-xl bg-white p-4">
-                <div className="flex justify-between gap-3 text-sm">
-                  <span className="font-semibold">{selected.name}</span>
-                  <span className="font-extrabold">GH₵ {selected.price}</span>
-                </div>
-                <div className="mt-1 text-xs text-[#64746b]">{currentNetwork?.name} · {selected.kind === "afa" ? "AFA registration" : "Data bundle"}</div>
-              </div>
-              {selected.kind === "data" ? (
-                <label className="block text-sm font-bold">
-                  Recipient phone number
-                  <input className="field mt-2" value={recipient} onChange={(event) => setRecipient(event.target.value.replace(/[\s()-]/g, ""))} placeholder="0240000000" inputMode="tel" autoComplete="tel" required />
-                  <span className="mt-1 block text-xs font-normal text-[#64746b]">Use a Ghana number starting 0 or +233.</span>
-                </label>
-              ) : (
-                <div className="space-y-3">
-                  <label className="block text-sm font-bold">AFA contact phone<input className="field mt-2" value={recipient} onChange={(event) => setRecipient(event.target.value.replace(/[\s()-]/g, ""))} placeholder="0240000000" inputMode="tel" autoComplete="tel" required /></label>
-                  <label className="block text-sm font-bold">Full name<input className="field mt-2" value={afa.fullName} onChange={(event) => setAfa({ ...afa, fullName: event.target.value })} required /></label>
-                  <label className="block text-sm font-bold">Ghana Card number<input className="field mt-2" value={afa.ghanaCardNumber} onChange={(event) => setAfa({ ...afa, ghanaCardNumber: event.target.value.toUpperCase() })} placeholder="GHA-123456789-0" pattern="GHA-[0-9]{9}-[0-9]" required /></label>
-                  <label className="block text-sm font-bold">Date of birth<input className="field mt-2" type="date" value={afa.dateOfBirth} onChange={(event) => setAfa({ ...afa, dateOfBirth: event.target.value })} required /></label>
-                  <label className="block text-sm font-bold">Location<input className="field mt-2" value={afa.location} onChange={(event) => setAfa({ ...afa, location: event.target.value })} required /></label>
-                  <label className="block text-sm font-bold">Region<input className="field mt-2" value={afa.region} onChange={(event) => setAfa({ ...afa, region: event.target.value })} required /></label>
-                  <label className="block text-sm font-bold">Occupation<input className="field mt-2" value={afa.occupation} onChange={(event) => setAfa({ ...afa, occupation: event.target.value })} required /></label>
+              <label>
+                Beneficiary number
+                <input
+                  className="field"
+                  value={recipient}
+                  onChange={(event) => setRecipient(event.target.value.replace(/[\s()-]/g, ""))}
+                  placeholder="0240000000"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  required
+                />
+                <span className="store-order-modal-hint">Use a Ghana number starting 0 or +233.</span>
+              </label>
+              {selected?.kind === "afa" && (
+                <div className="store-order-modal-afa">
+                  <label>Full name<input className="field" value={afa.fullName} onChange={(event) => setAfa({ ...afa, fullName: event.target.value })} required /></label>
+                  <label>Ghana Card number<input className="field" value={afa.ghanaCardNumber} onChange={(event) => setAfa({ ...afa, ghanaCardNumber: event.target.value.toUpperCase() })} placeholder="GHA-123456789-0" pattern="GHA-[0-9]{9}-[0-9]" required /></label>
+                  <label>Date of birth<input className="field" type="date" value={afa.dateOfBirth} onChange={(event) => setAfa({ ...afa, dateOfBirth: event.target.value })} required /></label>
+                  <label>Location<input className="field" value={afa.location} onChange={(event) => setAfa({ ...afa, location: event.target.value })} required /></label>
+                  <label>Region<input className="field" value={afa.region} onChange={(event) => setAfa({ ...afa, region: event.target.value })} required /></label>
+                  <label>Occupation<input className="field" value={afa.occupation} onChange={(event) => setAfa({ ...afa, occupation: event.target.value })} required /></label>
                 </div>
               )}
-              <div className="policy-box p-3 text-xs leading-5 text-[#6a541c]">
-                <strong>Important:</strong> Verify the recipient number and all AFA details. Orders become
-                non-refundable once submitted, except verified system or provider failures reviewed by operations.
-                <label className="mt-2 flex items-start gap-2 font-semibold">
-                  <input type="checkbox" className="mt-1" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+              <div className="store-order-modal-policy">
+                <strong>Important:</strong> Verify the beneficiary number and all AFA details. Orders become non-refundable once submitted, except verified system or provider failures reviewed by operations.
+                <label>
+                  <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
                   I confirm these details and accept the non-refundable policy.
                 </label>
               </div>
-              <button className="primary-button w-full" type="submit" disabled={!canSubmit}>
-                {loading ? "Preparing order…" : "Continue to payment"}
+              <button className="primary-button store-order-modal-submit" type="submit" disabled={!canSubmit}>
+                {loading ? "Preparing order…" : selected ? `Buy now · GH₵ ${selected.price}` : "Choose an offer"}
               </button>
-              {message && <p className="break-words text-sm text-[#53645a]" role="status">{message}</p>}
-              {orderRef && <p className="text-xs font-bold text-[#087147]">Order reference: {orderRef}</p>}
-              {orderRef && <a className="text-sm font-bold text-[#087147] underline" href={`/orders/${encodeURIComponent(orderRef)}`}>View order receipt</a>}
-              {otpRequired && <div className="space-y-2">
-                <label className="block text-sm font-bold">Moolre SMS verification code
-                  <input className="field mt-2" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" autoComplete="one-time-code" required />
-                </label>
-                <button className="primary-button w-full" type="button" disabled={loading || otpCode.length < 4} onClick={() => void submitPaymentOtp()}>{loading ? "Verifying…" : "Verify and send payment prompt"}</button>
-              </div>}
-              {paymentPromptSent && <button className="primary-button w-full" type="button" disabled={loading} onClick={() => void checkPaymentStatus()}>{loading ? "Checking…" : "Check payment status"}</button>}
-              {orderRef && !otpRequired && !paymentPromptSent && !sandboxPayment && <button className="primary-button w-full" type="button" disabled={loading} onClick={() => {
+              {message && <p className="store-order-modal-message" role="status">{message}</p>}
+              {orderRef && <p className="store-order-modal-ref">Order reference: {orderRef}</p>}
+              {orderRef && <a className="store-order-modal-receipt" href={`/orders/${encodeURIComponent(orderRef)}`}>View order receipt</a>}
+              {otpRequired && (
+                <div className="store-order-modal-followup">
+                  <label>Moolre SMS verification code
+                    <input className="field" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 12))} inputMode="numeric" autoComplete="one-time-code" required />
+                  </label>
+                  <button className="primary-button store-order-modal-submit" type="button" disabled={loading || otpCode.length < 4} onClick={() => void submitPaymentOtp()}>{loading ? "Verifying…" : "Verify and send payment prompt"}</button>
+                </div>
+              )}
+              {paymentPromptSent && <button className="primary-button store-order-modal-submit" type="button" disabled={loading} onClick={() => void checkPaymentStatus()}>{loading ? "Checking…" : "Check payment status"}</button>}
+              {orderRef && !otpRequired && !paymentPromptSent && !sandboxPayment && <button className="primary-button store-order-modal-submit" type="button" disabled={loading} onClick={() => {
                 setLoading(true);
                 void beginPayment(orderRef).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not retry payment.")).finally(() => setLoading(false));
               }}>{loading ? "Retrying…" : "Retry payment request"}</button>}
-              {sandboxPayment && <button className="w-full rounded-xl border border-[#d4dfd7] bg-white px-4 py-3 text-sm font-bold text-[#087147]" type="button" disabled={loading} onClick={simulateSandboxPayment}>Simulate sandbox payment</button>}
+              {sandboxPayment && <button className="store-order-modal-sandbox" type="button" disabled={loading} onClick={simulateSandboxPayment}>Simulate sandbox payment</button>}
             </form>
-          ) : (
-            <div className="mt-5 rounded-xl border border-dashed border-[#d4dfd7] bg-white p-6 text-center text-sm text-[#64746b]">
-              Choose a product to get started.
-            </div>
-          )}
-          <div className="mt-5 border-t border-[#e1e9e3] pt-4 text-xs leading-5 text-[#64746b]">
-            Payments and fulfillment only proceed after provider confirmation. Keep your order reference for tracking.
-          </div>
-        </aside>
-      </section>
+            <p className="store-order-modal-footer">No account needed. Keep your order reference for tracking.</p>
+          </section>
+        </div>
+      )}
 
       <section id="track-order" className="store-tracking-section scroll-mt-6">
         <div className="store-tracking-copy">
