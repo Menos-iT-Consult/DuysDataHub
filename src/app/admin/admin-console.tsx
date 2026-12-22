@@ -12,10 +12,14 @@ type AdminData = {
   counts: { pendingPayment: number; dispatchReview: number; deadLetters: number; paid: number; dispatching: number; delivered: number; cancelled: number; partners: number; apiKeys: number };
   revenue: string;
   orderCount: number;
+  gigzhubBalance:
+    | { status: "available"; amount: string; currency: string; timestamp: string; threshold: string; lowBalance: boolean; stale: boolean; message?: string }
+    | { status: "unavailable" | "error"; message: string; threshold: string };
   orders: Array<{ ref: string; status: string; price: string; createdAt: string; recipientMsisdn: string | null; product: { name: string; network: { name: string } } }>;
   providerEvents: Array<{ provider: string; eventId: string; eventType: string; orderRef: string | null; createdAt: string }>;
 };
-type Product = { code: string; name: string; kind: string; networkId: string; network: string; active: boolean; retailPrice: string; tiers: Record<string, string> };
+type Product = { code: string; name: string; kind: string; networkId: string; network: string; dataAmount: string | null; active: boolean; retailPrice: string; providerProductCode: string | null; tiers: Record<string, string> };
+type GigzhubOffer = { name: string; isp: string; type: string; description: string | null; offerSlug: string; volumes: number[] };
 type User = { id: string; email: string; name: string | null; role: string; walletBalance: string };
 type Network = { id: string; name: string };
 type ApiKey = { id: string; name: string; prefix: string; scopes: string[]; active: boolean; lastUsedAt: string | null; createdAt: string };
@@ -44,11 +48,30 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "system", label: "Jobs & providers", icon: "⚙" },
 ];
 
+function matchingGigzhubOffers(product: Product, offers: GigzhubOffer[]): GigzhubOffer[] {
+  const volumeMatch = product.dataAmount?.trim().match(/^(\d+(?:\.\d+)?)\s*GB$/i);
+  if (product.kind !== "data" || !volumeMatch) return [];
+  const volume = Number(volumeMatch[1]);
+  const normalize = (value: string) => {
+    const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return normalized === "at" ? "airteltigo" : normalized;
+  };
+  return offers.filter((offer) =>
+    normalize(offer.isp) === normalize(product.network) &&
+    offer.type.toLowerCase().includes("data") &&
+    offer.volumes.includes(volume),
+  );
+}
+
 export function AdminConsole() {
   const [tab, setTab] = useState<Tab>("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [data, setData] = useState<AdminData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [gigzhubOffers, setGigzhubOffers] = useState<GigzhubOffer[]>([]);
+  const [gigzhubCatalogSyncedAt, setGigzhubCatalogSyncedAt] = useState<string | null>(null);
+  const [lowBalanceThreshold, setLowBalanceThreshold] = useState("50.00");
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, Record<string, string>>>({});
   const [users, setUsers] = useState<User[]>([]);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
@@ -72,15 +95,19 @@ export function AdminConsole() {
     const responses = await Promise.all([
       fetch("/api/admin/overview"),
       fetch("/api/admin/catalog/products"),
+      fetch("/api/admin/catalog/gigzhub"),
       fetch("/api/admin/users"),
       fetch("/api/admin/catalog/networks"),
       fetch("/api/admin/api-keys"),
       fetch("/api/admin/withdrawals"),
     ]);
     if (responses.some((response) => !response.ok)) throw new Error("Could not load the admin dashboard.");
-    const [overview, catalog, accounts, carrierNetworks, keys, settlementData] = await Promise.all(responses.map((response) => response.json()));
+    const [overview, catalog, gigzhubCatalog, accounts, carrierNetworks, keys, settlementData] = await Promise.all(responses.map((response) => response.json()));
     setData(overview);
     setProducts(catalog);
+    setGigzhubOffers(gigzhubCatalog.offers);
+    setGigzhubCatalogSyncedAt(gigzhubCatalog.syncedAt);
+    setLowBalanceThreshold(gigzhubCatalog.lowBalanceThreshold);
     setUsers(accounts);
     setNetworks(carrierNetworks);
     setApiKeys(keys);
@@ -88,6 +115,42 @@ export function AdminConsole() {
     setMinimumWithdrawal(settlementData.minimum);
     setNewProduct((value) => ({ ...value, networkId: value.networkId || carrierNetworks[0]?.id || "" }));
   }, []);
+
+  async function syncGigzhubCatalog() {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/catalog/gigzhub", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setMessage(`Gigzhub catalog synced: ${result.offers.length} offers; ${result.mappedProducts} products mapped.`);
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not sync Gigzhub offers.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveGigzhubThreshold(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/catalog/gigzhub", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ lowBalanceThreshold: Number(lowBalanceThreshold) }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setLowBalanceThreshold(result.lowBalanceThreshold);
+      setMessage(`Gigzhub low-balance alert threshold set to GH₵ ${result.lowBalanceThreshold}.`);
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update the Gigzhub threshold.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveWithdrawalMinimum(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -327,6 +390,21 @@ export function AdminConsole() {
               <Metric label="Delivered" value={String(data?.counts.delivered ?? 0)} detail="Successfully fulfilled" accent="purple" />
               <Metric label="Partners" value={String(data?.counts.partners ?? 0)} detail={`${data?.counts.apiKeys ?? 0} active API keys`} accent="orange" />
             </div>
+            <section className="dashboard-panel admin-provider-balance">
+              <PanelTitle title="Gigzhub balance" detail="Live provider account balance" action={<button type="button" onClick={() => void refresh()}>Refresh</button>} />
+              {data?.gigzhubBalance.status === "available" ? (
+                <div className="admin-provider-balance-value">
+                  <strong>{data.gigzhubBalance.currency === "GHS" ? "GH₵" : data.gigzhubBalance.currency} {data.gigzhubBalance.amount}</strong>
+                  <small>Updated {new Date(data.gigzhubBalance.timestamp).toLocaleString()}{data.gigzhubBalance.stale ? " · cached" : ""}</small>
+                  {data.gigzhubBalance.lowBalance && (
+                    <p className="policy-box">Low Gigzhub balance: GH₵ {data.gigzhubBalance.amount} is at or below your GH₵ {data.gigzhubBalance.threshold} alert threshold.</p>
+                  )}
+                  {data.gigzhubBalance.message && <small>{data.gigzhubBalance.message}</small>}
+                </div>
+              ) : (
+                <p className="dashboard-help">{data?.gigzhubBalance.message ?? "Loading live Gigzhub balance…"} Alert threshold: GH₵ {data?.gigzhubBalance.threshold ?? "50.00"}.</p>
+              )}
+            </section>
             <div className="dashboard-grid-wide">
               <section className="dashboard-panel">
                 <PanelTitle title="Fulfillment pipeline" detail="Current order workload" />
@@ -377,25 +455,104 @@ export function AdminConsole() {
         {tab === "catalog" && (
           <div className="dashboard-grid-wide">
             <section className="dashboard-panel">
-              <PanelTitle title="Products & tier pricing" detail={`${products.length} active and inactive catalog items`} />
+              <PanelTitle
+                title="Products & tier pricing"
+                detail={`${products.length} active and inactive catalog items`}
+                action={<button type="button" onClick={() => void syncGigzhubCatalog()} disabled={busy}>Sync Gigzhub offers</button>}
+              />
+              <div className="provider-catalog-controls">
+                <p>
+                  {gigzhubOffers.length
+                    ? `${gigzhubOffers.length} offers available${gigzhubCatalogSyncedAt ? ` · synced ${new Date(gigzhubCatalogSyncedAt).toLocaleString()}` : ""}.`
+                    : "No Gigzhub offer snapshot yet. Sync to load current networks and volumes."}
+                  {" "}Gigzhub publishes volumes, not wholesale prices; configured site prices remain authoritative.
+                </p>
+                <form className="dashboard-form" onSubmit={saveGigzhubThreshold}>
+                  <label>Low-balance warning threshold (GHS)<input type="number" min="0" max="1000000" step="0.01" value={lowBalanceThreshold} onChange={(event) => setLowBalanceThreshold(event.target.value)} required /></label>
+                  <button className="dashboard-primary" disabled={busy}>Save threshold</button>
+                </form>
+              </div>
               <div className="product-admin-list">
-                {products.map((product) => (
-                  <div className="product-admin-row" key={product.code}>
-                    <div><strong>{product.network} · {product.name}</strong><span>{product.code} · {product.kind}</span></div>
-                    <div className="price-grid">
-                      {(["retailPrice", "agent", "b2b"] as const).map((tier) => (
-                        <label key={tier}><span>{tier === "retailPrice" ? "Retail" : tier}</span>
-                          <input defaultValue={tier === "retailPrice" ? product.retailPrice : product.tiers[tier] ?? ""} type="number" min="0" step="0.01" onBlur={(event) => {
-                            const value = Number(event.target.value);
-                            const previous = tier === "retailPrice" ? Number(product.retailPrice) : Number(product.tiers[tier] ?? 0);
-                            if (value !== previous) void updateProduct(product, tier === "retailPrice" ? { retailPrice: value } : { tierPrices: { [tier]: value } }).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Price update failed."));
-                          }} />
+                {products.map((product) => {
+                  const retailDraft = priceDrafts[product.code]?.retailPrice;
+                  const agentDraft = priceDrafts[product.code]?.agent;
+                  const retailPrice = Number(retailDraft?.trim() ? retailDraft : product.retailPrice);
+                  const agentPrice = Number(agentDraft?.trim() ? agentDraft : product.tiers.agent ?? product.retailPrice);
+                  const margin = retailPrice - agentPrice;
+                  const availableOffers = matchingGigzhubOffers(product, gigzhubOffers);
+                  const mappingAvailable = availableOffers.some((offer) => offer.offerSlug === product.providerProductCode);
+                  return (
+                    <div className="product-admin-row" key={product.code}>
+                      <div><strong>{product.network} · {product.dataAmount ?? product.name}</strong><span>{product.code} · {product.kind}</span></div>
+                      <div className="price-grid">
+                        {(["retailPrice", "agent", "b2b"] as const).map((tier) => {
+                          const savedPrice = tier === "retailPrice" ? product.retailPrice : product.tiers[tier] ?? "";
+                          const value = priceDrafts[product.code]?.[tier] ?? savedPrice;
+                          return (
+                            <label key={tier}>
+                              <span>{tier === "retailPrice" ? "Retail (live)" : tier}</span>
+                              <input
+                                value={value}
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                onChange={(event) => setPriceDrafts((drafts) => ({
+                                  ...drafts,
+                                  [product.code]: { ...drafts[product.code], [tier]: event.target.value },
+                                }))}
+                                onBlur={(event) => {
+                                  if (!event.currentTarget.value.trim()) return;
+                                  const nextPrice = Number(event.currentTarget.value);
+                                  const previousPrice = Number(savedPrice || product.retailPrice);
+                                  if (!Number.isFinite(nextPrice) || nextPrice === previousPrice) return;
+                                  void updateProduct(
+                                    product,
+                                    tier === "retailPrice" ? { retailPrice: nextPrice } : { tierPrices: { [tier]: nextPrice } },
+                                  ).then(() => setPriceDrafts((drafts) => {
+                                    const nextDrafts = { ...drafts };
+                                    const productDraft = { ...nextDrafts[product.code] };
+                                    delete productDraft[tier];
+                                    if (Object.keys(productDraft).length) nextDrafts[product.code] = productDraft;
+                                    else delete nextDrafts[product.code];
+                                    return nextDrafts;
+                                  })).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Price update failed."));
+                                }}
+                              />
+                              {tier === "retailPrice" && (
+                                <small className={margin >= 0 ? "price-profit-notice" : "price-profit-notice warning"}>
+                                  {Number.isFinite(margin) ? `Margin vs agent price: GH₵ ${margin.toFixed(2)}` : "Set valid prices to calculate margin."}
+                                </small>
+                              )}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {product.kind === "data" ? (
+                        <label className="provider-offer-mapping">
+                          <span>Gigzhub offer slug</span>
+                          <select
+                            value={product.providerProductCode ?? ""}
+                            onChange={(event) => void updateProduct(product, { providerProductCode: event.target.value || null }).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Offer mapping failed."))}
+                          >
+                            <option value="">Unmapped</option>
+                            {product.providerProductCode && !mappingAvailable && (
+                              <option value={product.providerProductCode}>Current mapping unavailable · {product.providerProductCode}</option>
+                            )}
+                            {availableOffers.map((offer) => (
+                              <option key={`${offer.offerSlug}:${offer.name}`} value={offer.offerSlug}>{offer.name} · {offer.offerSlug}</option>
+                            ))}
+                          </select>
+                          <small className={product.providerProductCode && !mappingAvailable ? "price-profit-notice warning" : ""}>
+                            {product.providerProductCode && mappingAvailable ? "Mapped for fulfillment" : product.providerProductCode ? "Mapping is not in the latest offer catalog" : "Map before accepting orders"}
+                          </small>
                         </label>
-                      ))}
+                      ) : (
+                        <span className="provider-offer-mapping"><span>Fulfillment</span><small>Uses the documented AFA registration endpoint</small></span>
+                      )}
+                      <button className={product.active ? "status-toggle active" : "status-toggle"} onClick={() => void toggleProduct(product)}>{product.active ? "Active" : "Inactive"}</button>
                     </div>
-                    <button className={product.active ? "status-toggle active" : "status-toggle"} onClick={() => void toggleProduct(product)}>{product.active ? "Active" : "Inactive"}</button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
             <section className="dashboard-panel">

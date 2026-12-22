@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/session";
-import { createApiWalletOrder } from "@/lib/order-service";
+import { createApiWalletOrder, OrderProviderError, OrderValidationError } from "@/lib/order-service";
 
 const portalOrderSchema = z.object({
   productCode: z.string().min(1).max(80),
@@ -31,6 +31,12 @@ export async function POST(request: NextRequest) {
     });
     return Response.json({ ref: result.order.ref, status: result.order.status, replayed: result.replayed }, { status: result.replayed ? 200 : 201 });
   } catch (error) {
+    if (error instanceof OrderProviderError) {
+      return Response.json({ error: error.message }, { status: error.status });
+    }
+    if (error instanceof OrderValidationError) {
+      return Response.json({ error: error.message }, { status: 422 });
+    }
     if (error instanceof Error) return Response.json({ error: error.message }, { status: error.message.includes("balance") ? 409 : 422 });
     throw error;
   }

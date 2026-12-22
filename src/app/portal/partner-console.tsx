@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import Link from "next/link";
 import { ThemeToggle } from "@/app/theme-provider";
 import { BrandLogo } from "@/app/brand-logo";
 
-type Tab = "overview" | "place" | "orders" | "wallet" | "store" | "api";
+type Tab = "overview" | "place" | "bulk" | "orders" | "wallet" | "store" | "api";
 type Overview = {
   account: { id: string; name: string | null; email: string; role: string; balance: string };
   stats: { orderCount: number; spend: string; productCount: number; earnings: string; availableEarnings: string; minimumWithdrawal: string };
@@ -19,6 +20,13 @@ type CatalogProduct = { code: string; name: string; kind: string; dataAmount: st
 type Network = { id: string; name: string; products: CatalogProduct[] };
 type StoreProfile = { storeName: string; storeSlug: string };
 type StoreProduct = { code: string; name: string; kind: string; network: string; dataAmount: string | null; basePrice: string; price: string };
+type BulkResult = { ref: string; status: string; price: string; recipientMsisdn: string; productCode: string };
+
+function bulkPhoneLines(value: string): string[] {
+  const rows = value.split(/\r?\n/).map((line) => line.replace(/^\uFEFF/, "").trim()).filter(Boolean);
+  if (rows.length && /^(phone(?:\s+number)?|recipient|msisdn)$/i.test(rows[0].split(",")[0].replace(/^"|"$/g, "").trim())) rows.shift();
+  return rows.map((line) => line.split(",")[0].replace(/^"|"$/g, "").trim().replace(/[\s()-]/g, ""));
+}
 
 export function PartnerConsole() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -28,10 +36,17 @@ export function PartnerConsole() {
   const [network, setNetwork] = useState("");
   const [productCode, setProductCode] = useState("");
   const [recipient, setRecipient] = useState("");
+  const [bulkProductCode, setBulkProductCode] = useState("");
+  const [bulkRecipients, setBulkRecipients] = useState("");
+  const [bulkIdempotencyKey, setBulkIdempotencyKey] = useState("");
+  const [bulkBatchRef, setBulkBatchRef] = useState("");
+  const [bulkResults, setBulkResults] = useState<BulkResult[]>([]);
+  const [bulkAcknowledged, setBulkAcknowledged] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [storeProfile, setStoreProfile] = useState<StoreProfile>({ storeName: "", storeSlug: "" });
   const [storeProducts, setStoreProducts] = useState<StoreProduct[]>([]);
+  const [storeLinkCopied, setStoreLinkCopied] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyScopes, setNewKeyScopes] = useState(["catalog:read", "orders:create", "orders:read", "wallet:read"]);
   const [issuedToken, setIssuedToken] = useState("");
@@ -56,6 +71,7 @@ export function PartnerConsole() {
     setStoreProfile({ storeName: profile.storeName, storeSlug: profile.storeSlug });
     setStoreProducts(priceList.products);
     setNetwork((current) => current || catalog.networks[0]?.id || "");
+    setBulkProductCode((current) => current || catalog.networks.flatMap((item: Network) => item.products).find((item: CatalogProduct) => item.kind === "data")?.code || "");
   }, []);
 
   useEffect(() => {
@@ -65,6 +81,10 @@ export function PartnerConsole() {
   const currentNetwork = networks.find((item) => item.id === network);
   const products = currentNetwork?.products.filter((item) => item.kind === "data") ?? [];
   const selectedProduct = products.find((item) => item.code === productCode);
+  const bulkProducts = networks.flatMap((item) => item.products.filter((product) => product.kind === "data").map((product) => ({ ...product, networkName: item.name })));
+  const selectedBulkProduct = bulkProducts.find((item) => item.code === bulkProductCode);
+  const bulkPhoneCount = bulkPhoneLines(bulkRecipients).length;
+  const bulkTotal = selectedBulkProduct ? (Number(selectedBulkProduct.price) * bulkPhoneCount).toFixed(2) : "0.00";
 
   async function placeOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,6 +108,66 @@ export function PartnerConsole() {
       setMessage(error instanceof Error ? error.message : "Order could not be created.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitBulkOrders(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const phones = bulkPhoneLines(bulkRecipients);
+    if (!bulkProductCode || phones.length === 0) {
+      setMessage("Choose a data bundle and provide at least one recipient number.");
+      return;
+    }
+    if (!bulkAcknowledged) {
+      setMessage("Confirm the non-refundable policy before submitting the bulk order.");
+      return;
+    }
+    if (phones.length > 100) {
+      setMessage("A bulk order can contain at most 100 recipient numbers.");
+      return;
+    }
+    const invalidPhone = phones.find((phone) => !/^(?:\+233|0)\d{9}$/.test(phone));
+    if (invalidPhone) {
+      setMessage(`Invalid Ghanaian phone number: ${invalidPhone}. No order was submitted.`);
+      return;
+    }
+
+    const idempotencyKey = bulkIdempotencyKey || `portal-bulk-${globalThis.crypto.randomUUID()}`;
+    setBulkIdempotencyKey(idempotencyKey);
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/portal/bulk-orders", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": idempotencyKey },
+        body: JSON.stringify({
+          items: phones.map((recipientMsisdn) => ({ productCode: bulkProductCode, recipientMsisdn })),
+          acceptNonRefundable: bulkAcknowledged,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setBulkBatchRef(result.batchRef);
+      setBulkResults(result.items);
+      setMessage(`${result.replayed ? "Existing batch" : "Bulk batch"} ${result.batchRef} reserved GH₵ ${result.totalAmount}.`);
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Bulk order could not be submitted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadBulkFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      setBulkRecipients(await file.text());
+      setBulkIdempotencyKey("");
+      setBulkBatchRef("");
+      setBulkResults([]);
+      setBulkAcknowledged(false);
+    } catch {
+      setMessage("The CSV file could not be read. Paste the recipient numbers instead.");
     }
   }
 
@@ -118,6 +198,17 @@ export function PartnerConsole() {
       setMessage(error instanceof Error ? error.message : "Could not save your storefront.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function copyStoreLink() {
+    const url = new URL(`/store/${encodeURIComponent(storeProfile.storeSlug)}`, window.location.origin).toString();
+    try {
+      await navigator.clipboard.writeText(url);
+      setStoreLinkCopied(true);
+      window.setTimeout(() => setStoreLinkCopied(false), 2000);
+    } catch {
+      setMessage(`Could not copy the storefront link. Copy it manually: ${url}`);
     }
   }
 
@@ -196,49 +287,64 @@ export function PartnerConsole() {
   }
 
   const tabs: Array<[Tab, string, string]> = [
-    ["overview", "Overview", "▦"], ["place", "Place order", "+"], ["orders", "Order history", "◎"],
+    ["overview", "Overview", "▦"], ["place", "Place order", "+"], ["bulk", "Bulk upload", "⇧"], ["orders", "Order history", "◎"],
     ["wallet", "Wallet", "₵"], ["store", "My storefront", "⌂"], ["api", "API access", "⌁"],
   ];
 
   return (
-    <div className="partner-layout">
-      <aside className="partner-sidebar">
-        <div className="admin-sidebar-brand"><BrandLogo width={132} height={36} /><strong>Partner</strong></div>
-        <section className="partner-sidebar-wallet">
-          <span>WALLET BALANCE</span>
-          <strong>GH₵ {data?.account.balance ?? "0.00"}</strong>
-          <button type="button" onClick={() => setTab("wallet")}>View ledger <span aria-hidden="true">→</span></button>
-        </section>
-        <nav className={`admin-nav ${mobileNavOpen ? "mobile-open" : ""}`}>
-          {tabs.map(([id, label, icon]) => <button type="button" key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); setMobileNavOpen(false); }}><span>{icon}</span>{label}</button>)}
-        </nav>
-        <div className="partner-sidebar-status"><i /> Partner account<br /><small>Tier pricing enabled</small></div>
-        <button className="admin-back" onClick={() => void signOut()}>Sign out</button>
-      </aside>
-      <section className="partner-main">
-        <header className="partner-header">
-          <div className="partner-header-copy">
-            <p>{tab === "overview" ? "YOUR PARTNER WORKSPACE" : "PARTNER WORKSPACE"}</p>
-            <h1>{tab === "overview" ? `Welcome back, ${data?.account.name ?? "Partner"}!` : tabs.find(([id]) => id === tab)?.[1]}</h1>
-            <span className="partner-header-meta">{tab === "overview" ? "Manage orders, earnings, and your reseller business." : "Secure partner tools and storefront pricing."}</span>
+    <div className="store-layout partner-store-layout">
+      <aside className="store-sidebar partner-store-sidebar">
+        <div className="store-sidebar-head">
+          <Link href="/" className="store-brand"><BrandLogo width={218} height={50} priority /></Link>
+          <button
+            type="button"
+            className="store-menu-toggle"
+            aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileNavOpen}
+            aria-controls="partner-store-nav"
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            <span /><span /><span />
+          </button>
+        </div>
+        <div className={`store-sidebar-content ${mobileNavOpen ? "open" : ""}`}>
+          <section className="store-guest-card partner-store-wallet">
+            <span className="store-sidebar-label">PARTNER WALLET</span>
+            <strong>GH₵ {data?.account.balance ?? "0.00"}</strong>
+            <span>Available for orders and API purchases.</span>
+            <button type="button" onClick={() => { setTab("wallet"); setMobileNavOpen(false); }}>View wallet details <b aria-hidden="true">→</b></button>
+          </section>
+          <span className="store-sidebar-label store-menu-label">PARTNER TOOLS</span>
+          <nav id="partner-store-nav" className="store-nav partner-store-nav" aria-label="Partner tools">
+            {tabs.map(([id, label, icon]) => (
+              <button type="button" key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); setMobileNavOpen(false); }}>
+                <span aria-hidden="true">{icon}</span>{label}
+              </button>
+            ))}
+          </nav>
+          <div className="store-sidebar-footer">
+            <span className="store-status-dot" />
+            <div><strong>Partner account</strong><small>{data?.account.role ?? "Reseller"} · Tier pricing enabled</small></div>
           </div>
-          <div className="partner-header-actions">
-            <ThemeToggle />
-            <button
-              type="button"
-              className="dashboard-menu-toggle"
-              aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
-              aria-expanded={mobileNavOpen}
-              onClick={() => setMobileNavOpen((open) => !open)}
-            >
-              <span /><span /><span />
-            </button>
-            <div className="partner-header-balance"><span>WALLET BALANCE</span><strong>GH₵ {data?.account.balance ?? "0.00"}</strong></div>
-            <button type="button" onClick={() => setTab("wallet")}>View wallet</button>
-            <button type="button" onClick={() => setTab("orders")}>Track orders</button>
-            <div className="partner-user"><span>{data?.account.name?.slice(0, 2).toUpperCase() ?? "P"}</span><div><strong>{data?.account.name ?? data?.account.email}</strong><small>{data?.account.role}</small></div></div>
+        </div>
+      </aside>
+      <div className="store-main">
+        <header className="store-hero partner-store-hero">
+          <div className="store-hero-copy">
+            <div className="store-greeting-row">
+              <h1>{tab === "overview" ? `Welcome back, ${data?.account.name ?? "Partner"}!` : tabs.find(([id]) => id === tab)?.[1]}</h1>
+              <span className="store-guest-badge">{data?.account.role ?? "Partner"}</span>
+            </div>
+            <p>{tab === "overview" ? "Manage orders, earnings, and your reseller business." : "Secure partner tools and storefront pricing."}</p>
+            <div className="store-hero-actions partner-store-actions">
+              <ThemeToggle />
+              <button type="button" onClick={() => setTab("wallet")}>View wallet</button>
+              <button type="button" onClick={() => setTab("orders")}>Track orders</button>
+              <button type="button" onClick={() => void signOut()}>Sign out</button>
+            </div>
           </div>
         </header>
+        <main className="store-content partner-store-content">
         {message && <div className="dashboard-alert"><span>{message}</span><button onClick={() => setMessage("")}>×</button></div>}
 
         {tab === "overview" && (
@@ -279,6 +385,78 @@ export function PartnerConsole() {
                 <div className="policy-box p-3 text-xs leading-5">This submission is non-refundable once submitted. Verify the network and recipient number before payment.</div>
                 <button className="dashboard-primary" disabled={!selectedProduct || !recipient || busy}>{busy ? "Creating order…" : "Place wallet order"}</button>
               </form>
+            </section>
+          </div>
+        )}
+
+        {tab === "bulk" && (
+          <div className="dashboard-grid-wide">
+            <section className="dashboard-panel">
+              <PanelTitle title="Bulk data orders" detail="Submit up to 100 recipients for one data bundle in a single wallet-reserved batch" />
+              <form className="dashboard-form partner-bulk-form" onSubmit={submitBulkOrders}>
+                <label>Data bundle
+                  <select value={bulkProductCode} onChange={(event) => {
+                    setBulkProductCode(event.target.value);
+                    setBulkIdempotencyKey("");
+                    setBulkBatchRef("");
+                    setBulkResults([]);
+                    setBulkAcknowledged(false);
+                  }}>
+                    <option value="">Choose a data bundle</option>
+                    {bulkProducts.map((item) => <option key={item.code} value={item.code}>{item.networkName} · {item.dataAmount ?? item.name} · GH₵ {item.price}</option>)}
+                  </select>
+                </label>
+                <label>Upload a CSV (recipient number in the first column)
+                  <input type="file" accept=".csv,text/csv" onClick={(event) => { event.currentTarget.value = ""; }} onChange={(event) => void loadBulkFile(event.target.files?.[0])} />
+                </label>
+                <label>Recipient numbers, one per line or CSV row
+                  <textarea
+                    value={bulkRecipients}
+                    onChange={(event) => {
+                      setBulkRecipients(event.target.value);
+                      setBulkIdempotencyKey("");
+                      setBulkBatchRef("");
+                      setBulkResults([]);
+                      setBulkAcknowledged(false);
+                    }}
+                    placeholder={"0240000000\n0550000000"}
+                    required
+                  />
+                </label>
+                <div className="policy-box p-3 text-xs leading-5">
+                  Review each recipient before submitting. Once submitted, orders are non-refundable. {selectedBulkProduct?.networkName === "MTN" ? "MTN recipient eligibility is checked before any wallet debit." : "Every row is charged at the current agent tier price."}
+                </div>
+                <label className="dashboard-check">
+                  <input type="checkbox" checked={bulkAcknowledged} onChange={(event) => setBulkAcknowledged(event.target.checked)} />
+                  I confirm these customer-entered numbers and accept the non-refundable policy.
+                </label>
+                <p className="dashboard-help">{bulkPhoneCount} recipients · Estimated wallet debit: GH₵ {bulkTotal}. Maximum 100 per batch.</p>
+                <button className="dashboard-primary" disabled={busy || !selectedBulkProduct || !bulkPhoneCount || bulkPhoneCount > 100 || !bulkAcknowledged}>
+                  {busy ? "Submitting batch…" : `Submit ${bulkPhoneCount} orders`}
+                </button>
+                {bulkIdempotencyKey && <small>Retrying this unchanged batch is safe; its idempotency key is retained.</small>}
+              </form>
+            </section>
+            <section className="dashboard-panel">
+              <PanelTitle title={bulkBatchRef ? `Batch ${bulkBatchRef}` : "Batch results"} detail={bulkResults.length ? `${bulkResults.length} individual orders` : "Each recipient receives a separate order reference and status"} />
+              {bulkResults.length ? (
+                <div className="bulk-order-results">
+                  {bulkResults.map((item) => (
+                    <div className="bulk-order-result" key={item.ref}>
+                      <strong>{item.ref}</strong>
+                      <span className="status">{item.status.replaceAll("_", " ")}</span>
+                      <small>{item.recipientMsisdn} · {item.productCode} · GH₵ {item.price}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="dashboard-empty">No batch submitted yet.</div>}
+              {bulkBatchRef && <button className="dashboard-primary" type="button" onClick={() => {
+                setBulkIdempotencyKey("");
+                setBulkBatchRef("");
+                setBulkResults([]);
+                setBulkRecipients("");
+                setBulkAcknowledged(false);
+              }}>Start another batch</button>}
             </section>
           </div>
         )}
@@ -324,7 +502,12 @@ export function PartnerConsole() {
               <PanelTitle title="Your public storefront" detail="Share this link with customers; edits take effect immediately" />
               <form className="dashboard-form store-profile-form" onSubmit={saveStore}>
                 <label>Store name<input value={storeProfile.storeName} onChange={(event) => setStoreProfile({ ...storeProfile, storeName: event.target.value })} maxLength={80} required /></label>
-                <label>Username / store link<input value={storeProfile.storeSlug} onChange={(event) => setStoreProfile({ ...storeProfile, storeSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} maxLength={30} required /><small>Your username is also your public store address and login name. <a className="store-preview-link" href={`/store/${encodeURIComponent(storeProfile.storeSlug)}`} target="_blank" rel="noreferrer">Preview /store/{storeProfile.storeSlug}</a></small></label>
+                <label>Username / store link<input value={storeProfile.storeSlug} onChange={(event) => { setStoreLinkCopied(false); setStoreProfile({ ...storeProfile, storeSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }); }} maxLength={30} required /><small>Your username is also your public store address and login name.</small></label>
+                <div className="storefront-link-actions">
+                  <a className="store-preview-link" href={`/store/${encodeURIComponent(storeProfile.storeSlug)}`} target="_blank" rel="noreferrer">Preview /store/{storeProfile.storeSlug}</a>
+                  <button type="button" className="store-copy-link-button" disabled={!storeProfile.storeSlug} onClick={() => void copyStoreLink()}>{storeLinkCopied ? "Copied" : "Copy storefront link"}</button>
+                  {storeLinkCopied && <span role="status">Link copied</span>}
+                </div>
                 <div className="policy-box p-3 text-xs leading-5">Your public prices must be at least the admin-set agent price. Customers pay through Moolre; earnings are credited only after successful delivery and can be requested for withdrawal from your wallet.</div>
                 <div><button className="dashboard-primary" disabled={busy}>{busy ? "Saving…" : "Save storefront and prices"}</button></div>
               </form>
@@ -332,12 +515,25 @@ export function PartnerConsole() {
             <section className="dashboard-panel">
               <PanelTitle title="Set customer prices" detail="Admin agent price is your minimum cost; the difference is your earning" />
               <div className="store-price-list">
-                {storeProducts.map((item) => (
-                  <label key={item.code}>
-                    <span><strong>{item.network} · {item.dataAmount ?? item.name}</strong><small>{item.code} · Admin reference GH₵ {item.basePrice}</small></span>
-                    <span className="store-price-input"><span>GH₵</span><input type="number" min={item.basePrice} step="0.01" value={item.price} onChange={(event) => setStoreProducts((items) => items.map((product) => product.code === item.code ? { ...product, price: event.target.value } : product))} /></span>
-                  </label>
-                ))}
+                {storeProducts.map((item) => {
+                  const profit = Number(item.price) - Number(item.basePrice);
+                  const validProfit = Number.isFinite(profit) && profit >= 0;
+                  return (
+                    <div className="store-price-row" key={item.code}>
+                      <span className="store-price-product"><strong>{item.network} · {item.dataAmount ?? item.name}</strong><small>{item.code}</small></span>
+                      <span className="store-price-reference"><small>Admin agent price</small><strong>GH₵ {item.basePrice}</strong></span>
+                      <div className="store-price-control">
+                        <label className="store-custom-price">
+                          <span>Your customer price</span>
+                          <span className="store-price-input"><span>GH₵</span><input aria-label={`${item.network} ${item.dataAmount ?? item.name} customer price`} type="number" min={item.basePrice} step="0.01" value={item.price} onChange={(event) => setStoreProducts((items) => items.map((product) => product.code === item.code ? { ...product, price: event.target.value } : product))} /></span>
+                        </label>
+                        <small className={validProfit ? "store-profit-notice" : "store-profit-notice warning"}>
+                          {validProfit ? `Estimated profit per delivered order: GH₵ ${profit.toFixed(2)}` : `Set your price to at least GH₵ ${item.basePrice}.`}
+                        </small>
+                      </div>
+                    </div>
+                  );
+                })}
                 {!storeProducts.length && <div className="dashboard-empty">No active catalog products are available.</div>}
               </div>
               <div className="store-earnings-list">
@@ -376,7 +572,8 @@ export function PartnerConsole() {
           </section>
           </div>
         )}
-      </section>
+        </main>
+      </div>
     </div>
   );
 }

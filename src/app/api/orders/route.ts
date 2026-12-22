@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { orderInputSchema } from "@/domain/validation";
-import { createGuestOrder, OrderValidationError } from "@/lib/order-service";
+import { createGuestOrder, OrderProviderError, OrderValidationError } from "@/lib/order-service";
 import { consumeRateLimit, rateLimitKey } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
@@ -28,6 +28,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof OrderValidationError) {
       return Response.json({ error: error.message }, { status: 422 });
+    }
+    if (error instanceof OrderProviderError) {
+      return Response.json({ error: error.message }, { status: error.status });
     }
     throw error;
   }

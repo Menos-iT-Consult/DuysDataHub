@@ -48,8 +48,9 @@ The seed catalog is **demonstration data**. Prices and AFA product availability 
 | `MOOLRE_WEBHOOK_SECRET` | Wallet secret for verifying signed Moolre callbacks and payout webhooks |
 | `MOOLRE_AUTO_CONFIRM_LIMIT` | GHS threshold above which a paid event requires status confirmation (default `500`) |
 | `FULFILLMENT_PROVIDER` | Set to `mock` only for local sandboxing; defaults to Gigzhub |
-| `GIGZHUB_BASE_URL` | Documented Gigzhub API root (`https://gigzhub.net/api/v1`) |
+| `GIGZHUB_BASE_URL` | Documented Gigzhub API root (`https://www.gigzhub.net/api/v1`) |
 | `GIGZHUB_API_KEY` | Your private Gigzhub key, sent in the `x-api-key` header |
+| `GIGZHUB_WEBHOOK_TOKEN` | Optional 32-128 character URL-safe random token protecting Gigzhub callback URLs; omit to use polling only |
 | `WORKER_POLL_INTERVAL_MS` | Worker idle poll interval; minimum 250ms |
 | `CRON_SECRET` | Bearer secret protecting the Vercel scheduled worker endpoint |
 
@@ -61,9 +62,13 @@ The Moolre adapter uses the documented Mobile Money Collection and Payment Statu
 
 Reseller withdrawals are held from the available-earnings balance while pending, require operations approval, and are sent with Moolre's documented Validate Name and Initiate Transfer APIs. The actual Moolre transfer fee is recorded after the payout result and deducted from the reseller's earnings. To initiate payouts, Moolre requires a private API key and a server IP allowlisted for disbursements. Configure a stable outbound IP for the app/worker and allowlist it in the matching Moolre API Service. For Vercel deployments, confirm static egress is available for the project's plan before enabling payouts. Configure Moolre wallet webhooks to `https://<APP_URL>/api/webhooks/moolre` for payout events; callbacks and webhooks share the same wallet signing secret.
 
-Gigzhub data orders use the documented `GET /offers`, `POST /order/:network`, and `GET /order/status/:identifier` endpoints. The API key must be obtained privately from Gigzhub; the published Postman collection exposes a sample key, which must not be used and should be rotated by Gigzhub if it is valid. Order callbacks are not consumed because the published docs do not specify their signature or payload contract; data-order status is polled instead. The documented AFA registration endpoint accepts MTN only and does not document a status lookup, so accepted registrations remain in `dispatching` for operations follow-up. No undocumented callback or status behavior is assumed.
+Gigzhub data orders use the documented `GET /offers`, `POST /order/:network`, and `GET /order/status/:identifier` endpoints. The admin Catalog page can sync and cache offer slugs/volumes, automatically map unique product matches, and lets an administrator select an exact mapping for ambiguous offers. Orders with unmapped data products are rejected before payment or wallet debit. Gigzhub does not publish wholesale prices in `GET /offers`; the configured site retail and agent prices remain authoritative, and displayed profit is not represented as the provider's cost margin. The admin overview reads the documented `GET /balance` response (`balance`, `currency`, `timestamp`) using the configured `x-api-key`, caches it to respect provider rate limits, and warns when it is at or below the configurable threshold (default GH₵50).
 
-For local development, set `PAYMENT_PROVIDER=mock` and `FULFILLMENT_PROVIDER=mock`. Use only test numbers and synthetic AFA data. For live Gigzhub fulfillment, set `FULFILLMENT_PROVIDER=gigzhub`, `GIGZHUB_BASE_URL=https://gigzhub.net/api/v1`, and a newly issued private `GIGZHUB_API_KEY` in `.env` or Vercel's encrypted environment variables.
+MTN data orders use the documented single/bulk beneficiary check before a payment is created or a reseller wallet is debited. An ineligible recipient is rejected; provider check failures fail closed. Gigzhub data-order callbacks can be enabled by setting `GIGZHUB_WEBHOOK_TOKEN` to a random URL-safe secret of 32-128 characters. The app supplies `https://<APP_URL>/api/webhooks/gigzhub/<token>` as the documented per-order `webhookUrl`. Since the spec does not define a callback-signature header/algorithm, the opaque callback URL token authenticates the notification and the callback only queues a documented order-status lookup; the callback's status is never trusted to transition an order. Polling remains the fallback. Keep access logs from exposing the callback URL. The documented AFA registration endpoint accepts MTN only and does not document a status lookup or callback, so accepted registrations remain in `dispatching` for operations follow-up.
+
+The partner portal and public API support wallet-reserved bulk orders for up to 100 recipients per request, all for the same network and Gigzhub offer. The wallet debit, one append-only batch ledger entry, individual order rows, and dispatch jobs are committed atomically. Each recipient gets its own order reference and idempotent fulfillment job; the worker enforces Gigzhub's documented 20/minute data-order and 5/minute AFA request limits, plus the 100/minute order-status limit. The provider's `type: bulk` response does not document an unambiguous per-recipient reference mapping, so the app intentionally sends its tracked orders individually rather than guessing how to reconcile a provider bulk response.
+
+For local development, set `PAYMENT_PROVIDER=mock` and `FULFILLMENT_PROVIDER=mock`. Use only test numbers and synthetic AFA data. For live Gigzhub fulfillment, set `FULFILLMENT_PROVIDER=gigzhub`, `GIGZHUB_BASE_URL=https://www.gigzhub.net/api/v1`, and a newly issued private `GIGZHUB_API_KEY` in `.env` or Vercel's encrypted environment variables.
 
 ## API
 
@@ -79,6 +84,7 @@ API keys are bearer secrets stored as SHA-256 hashes with a separately configure
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/catalog` | optional `catalog:read` | Active network products and applicable tier price |
 | `POST` | `/api/v1/orders` | `orders:create` | Atomic wallet debit, ledger entry, order, and dispatch job |
+| `POST` | `/api/v1/bulk-orders` | `orders:create` | Idempotent atomic wallet reservation for 1-100 recipients using one network and provider offer |
 | `GET` | `/api/v1/orders/:ref` | `orders:read` | Order belonging to the API key's user |
 | `GET` | `/api/v1/wallet/balance` | `wallet:read` | Prepaid wallet balance |
 
@@ -96,6 +102,23 @@ Content-Type: application/json
   "productCode": "MTN-1GB",
   "recipientMsisdn": "0240000000",
   "acceptNonRefundable": true
+}
+```
+
+Bulk order creation uses one data product per recipient row (different volumes are accepted only when they map to the same provider offer). A replay with the same idempotency key and identical rows returns the original batch; reusing the key for different rows is rejected.
+
+```http
+POST /api/v1/bulk-orders
+Authorization: Bearer dyd_...
+Idempotency-Key: retailer-batch-000123
+Content-Type: application/json
+
+{
+  "acceptNonRefundable": true,
+  "items": [
+    { "productCode": "MTN-1GB", "recipientMsisdn": "0240000000" },
+    { "productCode": "MTN-2GB", "recipientMsisdn": "0550000000" }
+  ]
 }
 ```
 

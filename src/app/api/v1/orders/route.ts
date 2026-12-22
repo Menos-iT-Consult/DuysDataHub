@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { apiError, authenticateApiKey } from "@/lib/api-keys";
 import { apiOrderInputSchema } from "@/domain/validation";
-import { createApiWalletOrder, OrderValidationError } from "@/lib/order-service";
+import { createApiWalletOrder, OrderProviderError, OrderValidationError } from "@/lib/order-service";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(request: NextRequest) {
@@ -56,6 +56,9 @@ export async function POST(request: NextRequest) {
     }
     if (error instanceof Error && error.message === "This product is not available.") {
       return apiError(404, "product_not_found", error.message);
+    }
+    if (error instanceof OrderProviderError) {
+      return apiError(error.status, error.status === 429 ? "rate_limited" : "provider_unavailable", error.message);
     }
     if (error instanceof OrderValidationError) {
       return apiError(422, "invalid_order", error.message);

@@ -17,3 +17,11 @@ export const orderInputSchema = z.object({
 export const apiOrderInputSchema = orderInputSchema.extend({
   recipientMsisdn: z.string().regex(/^(?:\+233|0)\d{9}$/),
 });
+
+export const bulkOrderInputSchema = z.object({
+  items: z.array(z.object({
+    productCode: z.string().min(1).max(80),
+    recipientMsisdn: z.string().regex(/^(?:\+233|0)\d{9}$/),
+  })).min(1).max(100),
+  acceptNonRefundable: z.literal(true),
+});

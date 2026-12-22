@@ -10,13 +10,25 @@ const code = `curl https://your-domain.example/api/v1/orders \\
     "acceptNonRefundable": true
   }'`;
 
+const bulkCode = `curl https://your-domain.example/api/v1/bulk-orders \\
+  -H "Authorization: Bearer dyd_your_key" \\
+  -H "Idempotency-Key: retailer-batch-12345" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "acceptNonRefundable": true,
+    "items": [
+      { "productCode": "MTN-1GB", "recipientMsisdn": "0240000000" },
+      { "productCode": "MTN-2GB", "recipientMsisdn": "0550000000" }
+    ]
+  }'`;
+
 export default function DocsPage() {
   return (
     <main className="container max-w-4xl py-12">
       <Link href="/" className="text-sm font-bold text-[#087147]">← Storefront</Link>
       <h1 className="mt-5 text-4xl font-black">Developer API</h1>
       <p className="mt-3 max-w-2xl leading-7 text-[#64746b]">
-        Versioned JSON endpoints for catalog discovery, prepaid wallet orders, order status and balance checks.
+        Versioned JSON endpoints for catalog discovery, prepaid single/bulk orders, order status and balance checks.
         TLS is required for every production request.
       </p>
       <section className="mt-8 rounded-2xl border border-[#e6ece8] p-6">
@@ -33,6 +45,7 @@ export default function DocsPage() {
           {[
             ["GET", "/api/v1/catalog", "List active networks and products; authenticated catalog keys also receive their tier prices."],
             ["POST", "/api/v1/orders", "Create a wallet-funded data or AFA order with an idempotency key."],
+            ["POST", "/api/v1/bulk-orders", "Reserve wallet funds atomically and create 1-100 individually tracked data orders."],
             ["GET", "/api/v1/orders/:ref", "Read an order owned by the authenticated API-key account."],
             ["GET", "/api/v1/wallet/balance", "Read the prepaid wallet balance."],
           ].map(([method, path, detail]) => (
@@ -52,9 +65,18 @@ export default function DocsPage() {
           HTTP 422, insufficient wallet balance returns 409, and provider processing is asynchronous.
         </p>
       </section>
+      <section className="mt-7">
+        <h2 className="text-xl font-extrabold">Create a bulk order</h2>
+        <pre className="mt-3 overflow-x-auto rounded-2xl bg-[#15241d] p-5 text-sm leading-6 text-[#e8f4ec]"><code>{bulkCode}</code></pre>
+        <p className="mt-3 text-sm leading-6 text-[#64746b]">
+          Send 1-100 recipients for the same network and Gigzhub offer. Every recipient receives an individual order
+          reference. A repeated key with identical rows replays the original batch; using it with different rows is rejected.
+          MTN eligibility checks run before wallet reservation. The batch debit, ledger entry, orders and dispatch jobs are atomic.
+        </p>
+      </section>
       <section className="mt-7 rounded-2xl border border-[#f1dfab] bg-[#fff9e9] p-5 text-sm leading-6 text-[#6a541c]">
-        API keys are provisioned by operations. Provider endpoints are not enabled until their vendor contracts are
-        verified. See the repository README for webhook verification and deployment requirements.
+        API keys are provisioned by operations. Gigzhub credentials remain server-side; products must be mapped to a synced
+        provider offer before ordering. See the repository README for callback verification and deployment requirements.
       </section>
     </main>
   );

@@ -59,6 +59,7 @@ model User {
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   orders        Order[]
+  bulkBatches   BulkOrderBatch[]
   walletEntries WalletLedgerEntry[]
   apiKeys       ApiKey[]
   webhooks      OutboundWebhook[]
@@ -128,6 +129,9 @@ model StoreProductPrice {
 model Order {
   id               String      @id @default(cuid())
   ref              String      @unique
+  bulkBatchId      String?
+  bulkBatch        BulkOrderBatch? @relation(fields: [bulkBatchId], references: [id], onDelete: SetNull)
+  bulkIndex        Int?
   userId           String?
   user             User?       @relation(fields: [userId], references: [id])
   storeOwnerId     String?
@@ -153,9 +157,25 @@ model Order {
   updatedAt        DateTime    @updatedAt
 
   @@unique([userId, idempotencyKey])
+  @@unique([bulkBatchId, bulkIndex])
   @@index([recipientMsisdn, createdAt])
   @@index([status, createdAt])
   @@index([storeOwnerId, createdAt])
+}
+
+model BulkOrderBatch {
+  id             String   @id @default(cuid())
+  ref            String   @unique
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  idempotencyKey  String
+  requestHash     String
+  totalAmount     Decimal  @db.Decimal(12, 2)
+  orders          Order[]
+  createdAt       DateTime @default(now())
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
 }
 
 model ResellerEarning {

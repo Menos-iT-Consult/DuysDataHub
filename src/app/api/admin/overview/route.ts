@@ -1,11 +1,12 @@
 import { getAdminUser, forbidden } from "@/lib/admin";
+import { getGigzhubBalanceState } from "@/lib/gigzhub-admin";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   const admin = await getAdminUser();
   if (!admin) return forbidden();
   const [pendingPayment, dispatchReview, deadLetters, paid, dispatching, delivered, cancelled, totals,
-    recentOrders, recentEvents, partnerCount, apiKeyCount] = await Promise.all([
+    recentOrders, recentEvents, partnerCount, apiKeyCount, gigzhubBalance] = await Promise.all([
     prisma.order.count({ where: { status: "pending_payment" } }),
     prisma.order.count({ where: { status: "failed_dispatch" } }),
     prisma.job.count({ where: { status: "dead_letter" } }),
@@ -33,11 +34,13 @@ export async function GET() {
     }),
     prisma.user.count({ where: { role: { in: ["agent", "b2b"] } } }),
     prisma.apiKey.count({ where: { active: true } }),
+    getGigzhubBalanceState(),
   ]);
   return Response.json({
     counts: { pendingPayment, dispatchReview, deadLetters, paid, dispatching, delivered, cancelled, partners: partnerCount, apiKeys: apiKeyCount },
     revenue: totals._sum.price?.toFixed(2) ?? "0.00",
     orderCount: totals._count.id,
+    gigzhubBalance,
     orders: recentOrders.map((order) => ({
       ...order,
       recipientMsisdn: order.recipientMsisdn ? `••••••${order.recipientMsisdn.slice(-4)}` : null,

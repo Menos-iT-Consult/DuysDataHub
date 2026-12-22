@@ -29,10 +29,12 @@ export async function GET() {
     code: product.code,
     name: product.name,
     kind: product.kind,
+    dataAmount: product.dataAmount,
     networkId: product.networkId,
     network: product.network.name,
     active: product.active,
     retailPrice: product.retailPrice.toFixed(2),
+    providerProductCode: product.providerProductCode,
     tiers: Object.fromEntries(product.tierPrices.map((tier) => [tier.role, tier.price.toFixed(2)])),
   })));
 }

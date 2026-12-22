@@ -16,8 +16,40 @@ export type FulfillmentResult = {
   pollable?: boolean;
 };
 
+export type FulfillmentBalance = {
+  balance: number;
+  currency: string;
+  timestamp: string;
+};
+
+export type FulfillmentOffer = {
+  name: string;
+  isp: string;
+  type: string;
+  description: string | null;
+  offerSlug: string;
+  volumes: number[];
+};
+
+export type BeneficiaryCheck = {
+  phone: string;
+  eligible: boolean;
+  skipped: boolean;
+  message: string;
+  code: string | null;
+};
+
+export type BulkBeneficiaryCheck = {
+  accepted: string[];
+  rejected: Array<{ phone: string; message: string; code: string | null }>;
+};
+
 export interface FulfillmentProvider {
   readonly name: string;
+  getBalance(): Promise<FulfillmentBalance | null>;
+  getOffers(): Promise<FulfillmentOffer[] | null>;
+  checkBeneficiary(offerSlug: string, phone: string): Promise<BeneficiaryCheck>;
+  checkBeneficiariesBulk(offerSlug: string, phones: string[]): Promise<BulkBeneficiaryCheck>;
   submitOrder(request: FulfillmentRequest): Promise<FulfillmentResult>;
   checkStatus(providerRef: string): Promise<FulfillmentResult>;
 }
@@ -56,16 +88,56 @@ function dataVolume(dataAmount: string | null): number {
   return Number(match[1]);
 }
 
-function offerVolumes(offer: JsonRecord): number[] {
-  if (!Array.isArray(offer.volumes)) return [];
-  return offer.volumes.flatMap((volume) => {
-    if (typeof volume === "number" && Number.isFinite(volume)) return [volume];
-    if (typeof volume === "string") {
-      const match = volume.trim().match(/^(\d+(?:\.\d+)?)\s*GB?$/i);
-      return match ? [Number(match[1])] : [];
+function parseOffers(payload: JsonRecord): FulfillmentOffer[] {
+  if (payload.success !== true || !Array.isArray(payload.offers)) {
+    throw new Error("Gigzhub offers response is invalid.");
+  }
+  return payload.offers.map((value) => {
+    if (
+      !isRecord(value) ||
+      typeof value.name !== "string" ||
+      typeof value.isp !== "string" ||
+      typeof value.type !== "string" ||
+      typeof value.offerSlug !== "string" ||
+      !Array.isArray(value.volumes) ||
+      !value.volumes.every((volume) => typeof volume === "number" && Number.isFinite(volume) && volume >= 0) ||
+      (value.description !== undefined && typeof value.description !== "string")
+    ) {
+      throw new Error("Gigzhub offers response is invalid.");
     }
-    return [];
+    const volumes: number[] = [];
+    for (const volume of value.volumes) {
+      if (typeof volume !== "number" || !Number.isFinite(volume) || volume < 0) {
+        throw new Error("Gigzhub offers response is invalid.");
+      }
+      volumes.push(volume);
+    }
+    return {
+      name: value.name,
+      isp: value.isp,
+      type: value.type,
+      description: typeof value.description === "string" ? value.description : null,
+      offerSlug: value.offerSlug,
+      volumes,
+    };
   });
+}
+
+function parseBeneficiaryCheck(payload: JsonRecord, phone: string): BeneficiaryCheck {
+  if (
+    (payload.success !== true && !(payload.success === false && payload.eligible === false)) ||
+    typeof payload.eligible !== "boolean" ||
+    (payload.skipped !== undefined && typeof payload.skipped !== "boolean")
+  ) {
+    throw new Error("Gigzhub beneficiary check response is invalid.");
+  }
+  return {
+    phone,
+    eligible: payload.eligible,
+    skipped: payload.skipped === true,
+    message: typeof payload.message === "string" ? payload.message : "",
+    code: typeof payload.code === "string" ? payload.code : null,
+  };
 }
 
 function providerStatus(value: unknown): FulfillmentResult["status"] {
@@ -82,7 +154,7 @@ export class GigzhubProvider implements FulfillmentProvider {
   readonly name = "gigzhub";
 
   private get configuration() {
-    const baseUrl = process.env.GIGZHUB_BASE_URL || "https://gigzhub.net/api/v1";
+    const baseUrl = process.env.GIGZHUB_BASE_URL || "https://www.gigzhub.net/api/v1";
     const apiKey = process.env.GIGZHUB_API_KEY;
     let url: URL;
     try {
@@ -95,7 +167,11 @@ export class GigzhubProvider implements FulfillmentProvider {
     return { baseUrl: url.toString().replace(/\/+$/, ""), apiKey };
   }
 
-  private async request(path: string, init?: RequestInit): Promise<JsonRecord> {
+  private async request(
+    path: string,
+    init?: RequestInit,
+    options: { allowUnprocessableEntity?: boolean } = {},
+  ): Promise<JsonRecord> {
     const { baseUrl, apiKey } = this.configuration;
     const headers = new Headers(init?.headers);
     headers.set("accept", "application/json");
@@ -113,35 +189,117 @@ export class GigzhubProvider implements FulfillmentProvider {
     } catch {
       throw new Error(`Gigzhub returned an invalid response (${response.status}).`);
     }
-    if (!response.ok || (isRecord(payload) && payload.success === false)) {
+    const validUnprocessableEntity = options.allowUnprocessableEntity && response.status === 422;
+    if ((!response.ok && !validUnprocessableEntity) || (!validUnprocessableEntity && isRecord(payload) && payload.success === false)) {
       throw new Error(`Gigzhub request failed (${response.status}).`);
     }
     if (!isRecord(payload)) throw new Error("Gigzhub returned an invalid response.");
     return payload;
   }
 
+  async getBalance(): Promise<FulfillmentBalance> {
+    const payload = await this.request("/balance", { method: "GET", cache: "no-store" });
+    if (
+      payload.success !== true ||
+      typeof payload.balance !== "number" ||
+      !Number.isFinite(payload.balance) ||
+      payload.balance < 0 ||
+      typeof payload.currency !== "string" ||
+      !payload.currency.trim() ||
+      typeof payload.timestamp !== "string" ||
+      !Number.isFinite(Date.parse(payload.timestamp))
+    ) {
+      throw new Error("Gigzhub balance response is invalid.");
+    }
+    return {
+      balance: payload.balance,
+      currency: payload.currency,
+      timestamp: payload.timestamp,
+    };
+  }
+
+  async getOffers(): Promise<FulfillmentOffer[]> {
+    return parseOffers(await this.request("/offers", { method: "GET", cache: "no-store" }));
+  }
+
+  async checkBeneficiary(offerSlug: string, phone: string): Promise<BeneficiaryCheck> {
+    const payload = await this.request("/beneficiary-check", {
+      method: "POST",
+      body: JSON.stringify({
+        phone: normalizedPhone(phone),
+        network: "MTN",
+        offerSlug,
+      }),
+    }, { allowUnprocessableEntity: true });
+    return parseBeneficiaryCheck(payload, normalizedPhone(phone));
+  }
+
+  async checkBeneficiariesBulk(offerSlug: string, phones: string[]): Promise<BulkBeneficiaryCheck> {
+    const payload = await this.request("/beneficiary-check/bulk", {
+      method: "POST",
+      body: JSON.stringify({
+        phones: phones.map(normalizedPhone),
+        network: "MTN",
+        offerSlug,
+      }),
+    });
+    if (
+      payload.success !== true ||
+      !Array.isArray(payload.accepted) ||
+      !Array.isArray(payload.rejected)
+    ) {
+      throw new Error("Gigzhub bulk beneficiary check response is invalid.");
+    }
+    const accepted = payload.accepted.map((entry) => {
+      if (!isRecord(entry) || typeof entry.phone !== "string" || entry.eligible !== true) {
+        throw new Error("Gigzhub bulk beneficiary check response is invalid.");
+      }
+      return entry.phone;
+    });
+    const rejected = payload.rejected.map((entry) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry.phone !== "string" ||
+        entry.eligible !== false ||
+        typeof entry.message !== "string"
+      ) {
+        throw new Error("Gigzhub bulk beneficiary check response is invalid.");
+      }
+      return {
+        phone: entry.phone,
+        message: entry.message,
+        code: typeof entry.code === "string" ? entry.code : null,
+      };
+    });
+    return { accepted, rejected };
+  }
+
   private async resolveOffer(request: FulfillmentRequest): Promise<string> {
     if (request.providerProductCode) return request.providerProductCode;
+    throw new Error(`Gigzhub offer is not mapped for ${request.productCode}; configure its provider offer slug.`);
+  }
 
-    const payload = await this.request("/offers", { method: "GET" });
-    if (!Array.isArray(payload.offers)) throw new Error("Gigzhub offers response is invalid.");
-
-    const network = normalizeNetwork(request.networkSlug);
-    const volume = dataVolume(request.dataAmount);
-    const matches = payload.offers.filter((value): value is JsonRecord => {
-      if (!isRecord(value) || typeof value.offerSlug !== "string" || typeof value.isp !== "string") return false;
-      const type = typeof value.type === "string" ? value.type.toLowerCase() : "";
-      return normalizeNetwork(value.isp) === network &&
-        type.includes("data") &&
-        offerVolumes(value).includes(volume);
-    });
-    const slugs = [...new Set(matches
-      .map((offer) => offer.offerSlug)
-      .filter((slug): slug is string => typeof slug === "string"))];
-    if (slugs.length !== 1) {
-      throw new Error(`Gigzhub has no unique offer for ${request.productCode}; configure its provider offer slug.`);
+  private callbackUrl(): string | null {
+    const token = process.env.GIGZHUB_WEBHOOK_TOKEN;
+    if (!token) return null;
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+      throw new Error("GIGZHUB_WEBHOOK_TOKEN must be 32-128 URL-safe characters.");
     }
-    return slugs[0];
+    const appUrl = process.env.APP_URL;
+    if (!appUrl) throw new Error("APP_URL is required when Gigzhub callbacks are enabled.");
+    let url: URL;
+    try {
+      url = new URL(appUrl);
+    } catch {
+      throw new Error("APP_URL must be a valid HTTPS URL when Gigzhub callbacks are enabled.");
+    }
+    if (url.protocol !== "https:") {
+      throw new Error("APP_URL must use HTTPS when Gigzhub callbacks are enabled.");
+    }
+    url.pathname = `/api/webhooks/gigzhub/${token}`;
+    url.search = "";
+    url.hash = "";
+    return url.toString();
   }
 
   async submitOrder(request: FulfillmentRequest): Promise<FulfillmentResult> {
@@ -179,6 +337,7 @@ export class GigzhubProvider implements FulfillmentProvider {
 
     const network = networkPath(request.networkSlug);
     const offerSlug = await this.resolveOffer(request);
+    const webhookUrl = this.callbackUrl();
     const payload = await this.request(`/order/${encodeURIComponent(network)}`, {
       method: "POST",
       body: JSON.stringify({
@@ -186,6 +345,7 @@ export class GigzhubProvider implements FulfillmentProvider {
         volume: String(dataVolume(request.dataAmount)),
         phone: normalizedPhone(request.recipientMsisdn ?? ""),
         offerSlug,
+        ...(webhookUrl ? { webhookUrl } : {}),
         metadata: { idempotencyKey: request.idempotencyKey },
       }),
     });
@@ -208,6 +368,22 @@ export class GigzhubProvider implements FulfillmentProvider {
 
 export class MockFulfillmentProvider implements FulfillmentProvider {
   readonly name = "mock";
+
+  async getBalance(): Promise<null> {
+    return null;
+  }
+
+  async getOffers(): Promise<null> {
+    return null;
+  }
+
+  async checkBeneficiary(_offerSlug: string, phone: string): Promise<BeneficiaryCheck> {
+    return { phone, eligible: true, skipped: true, message: "Mock fulfillment does not perform recipient checks.", code: null };
+  }
+
+  async checkBeneficiariesBulk(_offerSlug: string, phones: string[]): Promise<BulkBeneficiaryCheck> {
+    return { accepted: phones, rejected: [] };
+  }
 
   async submitOrder(request: FulfillmentRequest): Promise<FulfillmentResult> {
     return { providerRef: `mock-${request.orderRef}`, status: "delivered" };

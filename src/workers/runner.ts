@@ -3,6 +3,7 @@ import { getFulfillmentProvider } from "@/lib/providers/fulfillment";
 import { getPaymentProvider } from "@/lib/providers/payment";
 import { enqueueOrderWebhook, sendCustomerWebhook } from "@/lib/customer-webhooks";
 import { prisma } from "@/lib/prisma";
+import { acquireProviderRequestSlot } from "@/lib/provider-rate-limit";
 
 type ClaimedJob = {
   id: string;
@@ -49,21 +50,32 @@ async function claimJob(): Promise<ClaimedJob | null> {
   });
 }
 
-async function dispatchOrder(orderId: string): Promise<void> {
+async function dispatchOrder(orderId: string, jobId: string): Promise<boolean> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: { product: { include: { network: true } } },
   });
   if (!order) throw new Error("Order no longer exists.");
-  if (!["paid", "wallet_reserved", "failed_dispatch", "dispatching"].includes(order.status)) return;
+  if (!["paid", "wallet_reserved", "failed_dispatch", "dispatching"].includes(order.status)) return false;
 
   const prepared = await prisma.order.updateMany({
     where: { id: order.id, status: order.status },
     data: { status: OrderStatus.dispatching, failureReason: null },
   });
-  if (!prepared.count) return;
+  if (!prepared.count) return false;
 
   const provider = getFulfillmentProvider();
+  const providerLimitKey = order.product.kind === "afa" ? "gigzhub:other" : "gigzhub:order";
+  const nextAvailableAt = provider.name === "mock"
+    ? null
+    : await acquireProviderRequestSlot(providerLimitKey, order.product.kind === "afa" ? 12_100 : 3_100);
+  if (nextAvailableAt) {
+    await prisma.job.updateMany({
+      where: { id: jobId, status: JobStatus.processing },
+      data: { status: JobStatus.pending, lockedAt: null, attempts: { decrement: 1 }, availableAt: nextAvailableAt },
+    });
+    return true;
+  }
   const result = await provider.submitOrder({
     orderRef: order.ref,
     idempotencyKey: order.ref,
@@ -119,6 +131,7 @@ async function dispatchOrder(orderId: string): Promise<void> {
       update: { status: JobStatus.pending, availableAt: new Date(Date.now() + 30_000) },
     });
   }
+  return false;
 }
 
 async function pollDispatch(payload: Record<string, unknown>): Promise<boolean> {
@@ -130,7 +143,23 @@ async function pollDispatch(payload: Record<string, unknown>): Promise<boolean> 
     select: { status: true, userId: true, storeOwnerId: true, resellerCost: true, price: true, ref: true },
   });
   if (!order || order.status !== OrderStatus.dispatching) return false;
-  const result = await getFulfillmentProvider().checkStatus(providerRef);
+  const provider = getFulfillmentProvider();
+  const nextAvailableAt = provider.name === "mock"
+    ? null
+    : await acquireProviderRequestSlot("gigzhub:order-status", 610);
+  if (nextAvailableAt) {
+    await prisma.job.update({
+      where: { key: `poll:${orderId}` },
+      data: {
+        status: JobStatus.pending,
+        lockedAt: null,
+        attempts: { decrement: 1 },
+        availableAt: nextAvailableAt,
+      },
+    });
+    return true;
+  }
+  const result = await provider.checkStatus(providerRef);
   if (result.status === "delivered" || result.status === "failed") {
     const nextStatus = result.status === "delivered" ? OrderStatus.delivered : OrderStatus.failed_dispatch;
     await prisma.$transaction(async (tx) => {
@@ -306,7 +335,7 @@ export async function processOne(): Promise<boolean> {
     const payload = job.payload as Record<string, unknown>;
     let rescheduled = false;
     if (job.type === "dispatch_order" && typeof payload.orderId === "string") {
-      await dispatchOrder(payload.orderId);
+      rescheduled = await dispatchOrder(payload.orderId, job.id);
     } else if (job.type === "poll_dispatch") {
       rescheduled = await pollDispatch(payload);
     } else if (job.type === "deliver_webhook") {
