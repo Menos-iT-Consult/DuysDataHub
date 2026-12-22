@@ -214,7 +214,7 @@ export default function HomePage() {
             <span className="store-sidebar-label">RETAIL CHECKOUT</span>
             <strong>No account needed</strong>
             <span>Pick a bundle and pay securely at checkout.</span>
-            <Link href="/portal" onClick={() => setMobileNavOpen(false)}>Partner sign in <span aria-hidden="true">→</span></Link>
+            <Link href="/register" onClick={() => setMobileNavOpen(false)}>Create reseller account <span aria-hidden="true">→</span></Link>
           </section>
           <span className="store-sidebar-label store-menu-label">MENU</span>
         <nav id="store-main-nav" className={`store-nav ${mobileNavOpen ? "open" : ""}`} aria-label="Main navigation">
@@ -223,7 +223,7 @@ export default function HomePage() {
             <a href="#afa-picker" onClick={(event) => { event.preventDefault(); setMobileNavOpen(false); chooseAfa(); }}><span aria-hidden="true">▣</span> AFA registration</a>
           )}
           <a href="#track-order" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">⌕</span> Track order</a>
-          <Link href="/portal" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">♙</span> Partner portal</Link>
+          <Link href="/login" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">♙</span> Partner sign in</Link>
           <Link href="/docs" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">⌘</span> API documentation</Link>
         </nav>
           <div className="store-sidebar-footer">
@@ -302,7 +302,8 @@ export default function HomePage() {
             <p>Sign in for tier prices, wallet orders, account history, and developer API access.</p>
           </div>
           <div className="promo-actions">
-            <Link className="primary-button" href="/portal">Partner portal <span aria-hidden="true">→</span></Link>
+            <Link className="primary-button" href="/register">Create account <span aria-hidden="true">→</span></Link>
+            <Link className="promo-docs-link" href="/login">Partner sign in</Link>
             <a className="promo-docs-link" href="/docs">Explore the API</a>
           </div>
         </div>

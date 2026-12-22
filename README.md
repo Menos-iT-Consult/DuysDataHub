@@ -97,7 +97,7 @@ Retail guest endpoints are `POST /api/orders`, `GET /api/orders/track?ref=...` (
 
 API-key callers may manage HMAC-signed customer webhooks with `GET/POST /api/v1/webhooks` (scope `webhooks:manage`) and disable an endpoint with `DELETE /api/v1/webhooks/:id`. Events are `order.delivered` and `order.failed`; deliveries use a bounded timeout, exponential retries and dead-letter handling. Callback targets must be public HTTPS endpoints; DNS is checked and the resolved public IPv4 address is pinned for the outbound request to mitigate DNS rebinding/SSRF. The signing secret is shown once and encrypted at rest using `API_KEY_PEPPER`; rotating that pepper requires reissuing API keys and webhook secrets.
 
-Partner and operations sessions use scrypt password hashes and an 8-hour signed HttpOnly/SameSite cookie. The first super-admin is created using the one-time bootstrap script. Operations routes are role-gated and same-origin checked; the console supports failed-dispatch retry and ledger adjustments. Catalog and account management endpoints are also under `/api/admin`.
+Partner and operations sessions use scrypt password hashes and an 8-hour signed HttpOnly/SameSite cookie. Resellers can register at `/register`; self-service registration creates an `agent` account only, applies rate limits, and signs the user in automatically. B2B and administrator roles remain available only through operations provisioning. The first super-admin is created using the one-time bootstrap script. Operations routes are role-gated and same-origin checked; the console supports failed-dispatch retry and ledger adjustments. Catalog and account management endpoints are also under `/api/admin`.
 
 ## Data integrity and operations
 

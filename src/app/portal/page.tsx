@@ -17,7 +17,10 @@ export default async function PartnerPortalPage() {
             <section className="soft-card p-5" key={title}><h2 className="font-extrabold">{title}</h2><p className="mt-2 text-sm leading-6 text-[#64746b]">{detail}</p></section>
           ))}
         </div>
-        <Link className="primary-button mt-6" href="/login">Partner sign in</Link>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link className="primary-button" href="/register">Create reseller account</Link>
+          <Link className="rounded-xl border border-[#d4dfd7] bg-white px-4 py-3 text-sm font-bold text-[#087147]" href="/login">Partner sign in</Link>
+        </div>
       </main>
     );
   }
