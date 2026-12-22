@@ -89,6 +89,8 @@ export default function HomePage() {
   }, []);
 
   const currentNetwork = networks.find((network) => network.id === networkId);
+  const afaNetwork = networks.find((network) => network.products.some((product) => product.kind === "afa"));
+  const afaProduct = afaNetwork?.products.find((product) => product.kind === "afa");
 
   function resetOrderForm() {
     setSelected(null);
@@ -110,10 +112,10 @@ export default function HomePage() {
   }
 
   function chooseAfa() {
-    const mtn = networks.find((network) => network.id === "mtn");
-    const product = mtn?.products.find((item) => item.kind === "afa");
-    if (!mtn || !product) return;
-    setNetworkId(mtn.id);
+    const network = networks.find((item) => item.products.some((product) => product.kind === "afa"));
+    const product = network?.products.find((item) => item.kind === "afa");
+    if (!network || !product) return;
+    setNetworkId(network.id);
     resetOrderForm();
     setSelected(product);
     setOrderModalOpen(true);
@@ -371,21 +373,21 @@ export default function HomePage() {
         <div className="start-section-heading">
           <div>
             <span className="eyebrow">QUICK START</span>
-            <h2>Buy data</h2>
-            <p>Pick a network to choose an offer and order.</p>
+            <h2>Choose a service</h2>
+            <p>Pick a network bundle or start an AFA registration.</p>
           </div>
           <a className="text-link" href="#track-order">Track an existing order <span aria-hidden="true">→</span></a>
         </div>
 
         <div id="networks" className="store-network-grid" aria-label="Choose mobile network">
-          {networks.map((network) => (
+          {networks.filter((network) => network.products.some((product) => product.kind === "data")).map((network) => (
             <button
               type="button"
               key={network.id}
-              className={`store-network-card network-${network.id} ${orderModalOpen && networkId === network.id ? "selected" : ""}`}
+              className={`store-network-card network-${network.id} ${orderModalOpen && selected?.kind !== "afa" && networkId === network.id ? "selected" : ""}`}
               onClick={() => chooseNetwork(network.id)}
               aria-haspopup="dialog"
-              aria-expanded={orderModalOpen && networkId === network.id}
+              aria-expanded={orderModalOpen && selected?.kind !== "afa" && networkId === network.id}
             >
               <span className="store-network-top">
                 <NetworkLogo
@@ -401,6 +403,28 @@ export default function HomePage() {
               <span className="store-network-cta">Buy now <b aria-hidden="true">→</b></span>
             </button>
           ))}
+          {afaNetwork && afaProduct && (
+            <button
+              type="button"
+              className={`store-network-card network-afa ${orderModalOpen && selected?.kind === "afa" ? "selected" : ""}`}
+              onClick={chooseAfa}
+              aria-haspopup="dialog"
+              aria-expanded={orderModalOpen && selected?.kind === "afa"}
+            >
+              <span className="store-network-top">
+                <NetworkLogo
+                  networkId={afaNetwork.id}
+                  networkName={afaNetwork.name}
+                  size={48}
+                  style={{ "--network-color": networkColors[afaNetwork.id] ?? "#0c8b59" } as CSSProperties}
+                />
+                <span className="store-network-tag">{afaNetwork.name} only</span>
+              </span>
+              <strong className="store-network-name">AFA registration</strong>
+              <span className="store-network-detail">Register with {afaNetwork.name} using your Ghana Card details.</span>
+              <span className="store-network-cta">Register now <b aria-hidden="true">→</b></span>
+            </button>
+          )}
           {!networks.length && !catalogError && (
             <div className="network-quick-loading">Loading networks…</div>
           )}
@@ -447,7 +471,7 @@ export default function HomePage() {
                 />
                 <div>
                   <span className="eyebrow">GUEST CHECKOUT</span>
-                  <h2 id="store-order-modal-title">{currentNetwork.name} offers</h2>
+                  <h2 id="store-order-modal-title">{selected?.kind === "afa" ? "AFA registration" : `${currentNetwork.name} offers`}</h2>
                 </div>
               </div>
               <button
@@ -461,26 +485,30 @@ export default function HomePage() {
               </button>
             </header>
             <p id="store-order-modal-description" className="store-order-modal-description">
-              Choose an offer and enter the beneficiary number to place your order.
+              {selected?.kind === "afa"
+                ? `Enter the beneficiary number and registration details for ${currentNetwork.name}.`
+                : "Choose a data offer and enter the beneficiary number to place your order."}
             </p>
             <form className="store-order-modal-form" onSubmit={submitOrder}>
-              <label>
-                Select an offer
-                <select
-                  className="field"
-                  value={selected?.code ?? ""}
-                  onChange={(event) => chooseProduct(event.target.value)}
-                  autoFocus
-                  required
-                >
-                  <option value="" disabled>Choose an offer</option>
-                  {currentNetwork.products.map((product) => (
-                    <option key={product.code} value={product.code}>
-                      {product.name}{product.dataAmount && product.dataAmount !== product.name ? ` · ${product.dataAmount}` : ""} · GH₵ {product.price}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {selected?.kind !== "afa" && (
+                <label>
+                  Select a data offer
+                  <select
+                    className="field"
+                    value={selected?.code ?? ""}
+                    onChange={(event) => chooseProduct(event.target.value)}
+                    autoFocus
+                    required
+                  >
+                    <option value="" disabled>Choose an offer</option>
+                    {currentNetwork.products.filter((product) => product.kind === "data").map((product) => (
+                      <option key={product.code} value={product.code}>
+                        {product.name}{product.dataAmount && product.dataAmount !== product.name ? ` · ${product.dataAmount}` : ""} · GH₵ {product.price}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {selected && (
                 <div className="store-order-modal-summary">
                   <span>{selected.kind === "afa" ? "AFA registration" : selected.dataAmount ?? selected.name}</span>
