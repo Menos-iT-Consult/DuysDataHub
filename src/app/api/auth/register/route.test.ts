@@ -50,6 +50,7 @@ describe("reseller registration", () => {
       id: "agent-1",
       email: "agent@example.com",
       name: "Ama Mensah",
+      username: "ama-mensah",
       role: "agent",
     });
     mocks.tx.auditLog.create.mockResolvedValue({});
@@ -61,6 +62,7 @@ describe("reseller registration", () => {
   it("creates an agent account, audits the registration, and signs the new partner in", async () => {
     const response = await POST(request({
       name: " Ama Mensah ",
+      username: "Ama-Mensah",
       email: "Agent@Example.com",
       password: "Passw0rd",
       role: "super_admin",
@@ -68,11 +70,14 @@ describe("reseller registration", () => {
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({
-      user: { email: "agent@example.com", role: "agent" },
+      user: { email: "agent@example.com", username: "ama-mensah", role: "agent" },
     });
     expect(mocks.tx.user.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         name: "Ama Mensah",
+        username: "ama-mensah",
+        storeSlug: "ama-mensah",
+        storeName: "Ama Mensah",
         email: "agent@example.com",
         passwordHash: "scrypt$hash",
         role: "agent",
@@ -87,6 +92,7 @@ describe("reseller registration", () => {
   it("rejects short passwords and rate-limited requests without creating accounts", async () => {
     const invalid = await POST(request({
       name: "Ama Mensah",
+      username: "ama-mensah",
       email: "agent@example.com",
       password: "1234567",
     }));
@@ -95,6 +101,7 @@ describe("reseller registration", () => {
     mocks.consumeRateLimit.mockResolvedValue(false);
     const limited = await POST(request({
       name: "Ama Mensah",
+      username: "ama-mensah",
       email: "agent@example.com",
       password: "Passw0rd",
     }));
@@ -106,6 +113,7 @@ describe("reseller registration", () => {
     mocks.isSameOrigin.mockReturnValue(false);
     const response = await POST(request({
       name: "Ama Mensah",
+      username: "ama-mensah",
       email: "agent@example.com",
       password: "Passw0rd",
     }));
@@ -120,11 +128,24 @@ describe("reseller registration", () => {
     mocks.prisma.$transaction.mockRejectedValue(duplicate);
     const response = await POST(request({
       name: "Ama Mensah",
+      username: "ama-mensah",
       email: "agent@example.com",
       password: "Passw0rd",
     }));
 
     expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toEqual({ error: "An account with this email already exists." });
+    await expect(response.json()).resolves.toEqual({ error: "That email or username is already in use." });
+  });
+
+  it("rejects reserved or invalid usernames", async () => {
+    const response = await POST(request({
+      name: "Ama Mensah",
+      username: "admin",
+      email: "agent@example.com",
+      password: "Passw0rd",
+    }));
+
+    expect(response.status).toBe(422);
+    expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
   });
 });

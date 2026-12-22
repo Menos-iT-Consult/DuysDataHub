@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   prisma: {
     order: { findUnique: vi.fn(), create: vi.fn() },
     product: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
   tx: {
@@ -18,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
 
-import { createApiWalletOrder } from "./order-service";
+import { createApiWalletOrder, createStorefrontOrder } from "./order-service";
 
 describe("createApiWalletOrder", () => {
   beforeEach(() => {
@@ -95,5 +96,70 @@ describe("createApiWalletOrder", () => {
     });
     expect(result).toEqual({ order: existing, replayed: true });
     expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("creates a pending store order at the reseller-set selling price and records the agent cost", async () => {
+    mocks.prisma.user.findUnique.mockResolvedValue({
+      id: "reseller-1",
+      storeName: "Ama Data",
+      storeSlug: "ama-data",
+      role: "agent",
+    });
+    mocks.prisma.product.findFirst.mockResolvedValue({
+      id: "product-1",
+      code: "MTN-1GB",
+      kind: "data",
+      retailPrice: new Prisma.Decimal("12.00"),
+      tierPrices: [{ role: "agent", price: new Prisma.Decimal("9.00") }],
+      storePrices: [{ price: new Prisma.Decimal("11.00") }],
+      network: { slug: "mtn" },
+    });
+    mocks.prisma.order.create.mockResolvedValue({
+      ref: "DDH-store",
+      status: "pending_payment",
+      price: new Prisma.Decimal("11.00"),
+      currency: "GHS",
+    });
+
+    await createStorefrontOrder({
+      storeSlug: "ama-data",
+      productCode: "MTN-1GB",
+      recipientMsisdn: "0240000000",
+    });
+
+    expect(mocks.prisma.order.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        storeOwnerId: "reseller-1",
+        storefrontSlug: "ama-data",
+        resellerCost: "9.00",
+        price: "11.00",
+        status: "pending_payment",
+      }),
+    }));
+  });
+
+  it("rejects a storefront price below the current admin-set agent price", async () => {
+    mocks.prisma.user.findUnique.mockResolvedValue({
+      id: "reseller-1",
+      storeName: "Ama Data",
+      storeSlug: "ama-data",
+      role: "agent",
+    });
+    mocks.prisma.product.findFirst.mockResolvedValue({
+      id: "product-1",
+      code: "MTN-1GB",
+      kind: "data",
+      retailPrice: new Prisma.Decimal("12.00"),
+      tierPrices: [{ role: "agent", price: new Prisma.Decimal("9.00") }],
+      storePrices: [{ price: new Prisma.Decimal("8.99") }],
+      network: { slug: "mtn" },
+    });
+
+    await expect(createStorefrontOrder({
+      storeSlug: "ama-data",
+      productCode: "MTN-1GB",
+      recipientMsisdn: "0240000000",
+    })).rejects.toThrow("below the current minimum");
+    expect(mocks.prisma.order.create).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,7 @@ type Mode = "login" | "signup";
 export function LoginForm({ initialMode }: { initialMode: Mode }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -35,7 +36,7 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
       const response = await fetch(mode === "signup" ? "/api/auth/register" : "/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(mode === "signup" ? { name, email, password } : { email, password }),
+        body: JSON.stringify(mode === "signup" ? { name, username, email, password } : { identifier: email, password }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Could not continue.");
@@ -74,9 +75,14 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
             <input className="field mt-2" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required />
           </label>
         )}
+        {mode === "signup" && <label className="block text-sm font-bold">
+          Username
+          <input className="field mt-2" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} minLength={3} maxLength={30} pattern="[a-z0-9]+(-[a-z0-9]+)*" required />
+          <span className="auth-field-hint">This will also be your public storefront link: /store/{username || "username"}.</span>
+        </label>}
         <label className="block text-sm font-bold">
-          Email
-          <input className="field mt-2" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required />
+          {mode === "signup" ? "Email" : "Email or username"}
+          <input className="field mt-2" type={mode === "signup" ? "email" : "text"} autoComplete={mode === "signup" ? "email" : "username"} value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required />
         </label>
         <label className="block text-sm font-bold">
           Password

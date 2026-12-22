@@ -4,16 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ThemeToggle } from "@/app/theme-provider";
 
-type Tab = "overview" | "place" | "orders" | "wallet" | "api";
+type Tab = "overview" | "place" | "orders" | "wallet" | "store" | "api";
 type Overview = {
   account: { id: string; name: string | null; email: string; role: string; balance: string };
-  stats: { orderCount: number; spend: string; productCount: number };
+  stats: { orderCount: number; spend: string; productCount: number; earnings: string };
   orders: Array<{ ref: string; status: string; recipient: string; amount: string; network: string; product: string; createdAt: string }>;
   ledger: Array<{ id: string; amount: string; kind: string; reference: string; description: string; createdAt: string }>;
   apiKeys: Array<{ id: string; name: string; prefix: string; scopes: string[]; lastUsedAt: string | null; createdAt: string }>;
+  earnings: Array<{ id: string; orderRef: string; amount: string; createdAt: string }>;
 };
 type CatalogProduct = { code: string; name: string; kind: string; dataAmount: string | null; price: string };
 type Network = { id: string; name: string; products: CatalogProduct[] };
+type StoreProfile = { storeName: string; storeSlug: string };
+type StoreProduct = { code: string; name: string; kind: string; network: string; dataAmount: string | null; basePrice: string; price: string };
 
 export function PartnerConsole() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -25,16 +28,29 @@ export function PartnerConsole() {
   const [recipient, setRecipient] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [storeProfile, setStoreProfile] = useState<StoreProfile>({ storeName: "", storeSlug: "" });
+  const [storeProducts, setStoreProducts] = useState<StoreProduct[]>([]);
+  const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyScopes, setNewKeyScopes] = useState(["catalog:read", "orders:create", "orders:read", "wallet:read"]);
+  const [issuedToken, setIssuedToken] = useState("");
 
   const refresh = useCallback(async () => {
-    const [overviewResponse, catalogResponse] = await Promise.all([
+    const [overviewResponse, catalogResponse, storeResponse, pricesResponse] = await Promise.all([
       fetch("/api/portal/overview"),
       fetch("/api/portal/catalog"),
+      fetch("/api/portal/store"),
+      fetch("/api/portal/store/prices"),
     ]);
-    if (!overviewResponse.ok || !catalogResponse.ok) throw new Error("Could not load the partner dashboard.");
-    const [overview, catalog] = await Promise.all([overviewResponse.json(), catalogResponse.json()]);
+    if ([overviewResponse, catalogResponse, storeResponse, pricesResponse].some((response) => !response.ok)) {
+      throw new Error("Could not load the partner dashboard.");
+    }
+    const [overview, catalog, profile, priceList] = await Promise.all([
+      overviewResponse.json(), catalogResponse.json(), storeResponse.json(), pricesResponse.json(),
+    ]);
     setData(overview);
     setNetworks(catalog.networks);
+    setStoreProfile({ storeName: profile.storeName, storeSlug: profile.storeSlug });
+    setStoreProducts(priceList.products);
     setNetwork((current) => current || catalog.networks[0]?.id || "");
   }, []);
 
@@ -71,6 +87,74 @@ export function PartnerConsole() {
     }
   }
 
+  async function saveStore(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const profileResponse = await fetch("/api/portal/store", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(storeProfile),
+      });
+      const profileResult = await profileResponse.json();
+      if (!profileResponse.ok) throw new Error(profileResult.error);
+      const pricesResponse = await fetch("/api/portal/store/prices", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          prices: storeProducts.map((item) => ({ productCode: item.code, price: Number(item.price) })),
+        }),
+      });
+      const pricesResult = await pricesResponse.json();
+      if (!pricesResponse.ok) throw new Error(pricesResult.error);
+      setMessage(`Storefront saved: ${window.location.origin}${profileResult.url}`);
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save your storefront.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setIssuedToken("");
+    try {
+      const response = await fetch("/api/portal/api-keys", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: newKeyName, scopes: newKeyScopes }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setIssuedToken(result.token);
+      setNewKeyName("");
+      setMessage("API key created. Copy and save it now; the secret will not be shown again.");
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not create API key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeApiKey(id: string) {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/portal/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setMessage("API key revoked.");
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not revoke API key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/");
@@ -78,7 +162,7 @@ export function PartnerConsole() {
 
   const tabs: Array<[Tab, string, string]> = [
     ["overview", "Overview", "▦"], ["place", "Place order", "+"], ["orders", "Order history", "◎"],
-    ["wallet", "Wallet", "₵"], ["api", "API access", "⌁"],
+    ["wallet", "Wallet", "₵"], ["store", "My storefront", "⌂"], ["api", "API access", "⌁"],
   ];
 
   return (
@@ -101,7 +185,7 @@ export function PartnerConsole() {
           <div className="partner-header-copy">
             <p>{tab === "overview" ? "YOUR PARTNER WORKSPACE" : "PARTNER WORKSPACE"}</p>
             <h1>{tab === "overview" ? `Welcome back, ${data?.account.name ?? "Partner"}!` : tabs.find(([id]) => id === tab)?.[1]}</h1>
-            <span className="partner-header-meta">{tab === "overview" ? "Manage orders, wallet activity, and your business in one place." : "Secure partner tools and tier pricing."}</span>
+            <span className="partner-header-meta">{tab === "overview" ? "Manage orders, earnings, and your reseller business." : "Secure partner tools and storefront pricing."}</span>
           </div>
           <div className="partner-header-actions">
             <ThemeToggle />
@@ -126,12 +210,12 @@ export function PartnerConsole() {
           <div className="dashboard-stack">
             <div className="metric-grid">
               <Metric label="Wallet balance" value={`GH₵ ${data?.account.balance ?? "0.00"}`} detail="Available for orders" accent="green" />
-              <Metric label="All orders" value={String(data?.stats.orderCount ?? 0)} detail="Wallet-funded orders" accent="blue" />
-              <Metric label="Total spend" value={`GH₵ ${data?.stats.spend ?? "0.00"}`} detail="Order value" accent="purple" />
+              <Metric label="All orders" value={String(data?.stats.orderCount ?? 0)} detail="Wallet and storefront orders" accent="blue" />
+              <Metric label="Store earnings" value={`GH₵ ${data?.stats.earnings ?? "0.00"}`} detail="Delivered storefront orders" accent="purple" />
               <Metric label="Catalog items" value={String(data?.stats.productCount ?? 0)} detail="Available products" accent="orange" />
             </div>
             <section className="dashboard-panel">
-              <PanelTitle title="Recent orders" detail="Latest wallet purchases" action={<button onClick={() => setTab("orders")}>View history</button>} />
+              <PanelTitle title="Recent orders" detail="Wallet and storefront activity" action={<button onClick={() => setTab("orders")}>View history</button>} />
               <PartnerOrderTable orders={data?.orders.slice(0, 8) ?? []} />
             </section>
           </div>
@@ -175,17 +259,63 @@ export function PartnerConsole() {
           </div>
         )}
 
+        {tab === "store" && (
+          <div className="dashboard-stack">
+            <section className="dashboard-panel">
+              <PanelTitle title="Your public storefront" detail="Share this link with customers; edits take effect immediately" />
+              <form className="dashboard-form store-profile-form" onSubmit={saveStore}>
+                <label>Store name<input value={storeProfile.storeName} onChange={(event) => setStoreProfile({ ...storeProfile, storeName: event.target.value })} maxLength={80} required /></label>
+                <label>Username / store link<input value={storeProfile.storeSlug} onChange={(event) => setStoreProfile({ ...storeProfile, storeSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} maxLength={30} required /><small>Your username is also your public store address and login name. <a className="store-preview-link" href={`/store/${encodeURIComponent(storeProfile.storeSlug)}`} target="_blank" rel="noreferrer">Preview /store/{storeProfile.storeSlug}</a></small></label>
+                <div className="policy-box p-3 text-xs leading-5">Your public prices must be at least the admin-set agent price. Customers pay through the platform checkout; earnings are credited only after successful delivery. Moolre checkout must be configured before real payments can be accepted.</div>
+                <div><button className="dashboard-primary" disabled={busy}>{busy ? "Saving…" : "Save storefront and prices"}</button></div>
+              </form>
+            </section>
+            <section className="dashboard-panel">
+              <PanelTitle title="Set customer prices" detail="Admin agent price is your minimum cost; the difference is your earning" />
+              <div className="store-price-list">
+                {storeProducts.map((item) => (
+                  <label key={item.code}>
+                    <span><strong>{item.network} · {item.dataAmount ?? item.name}</strong><small>{item.code} · Admin reference GH₵ {item.basePrice}</small></span>
+                    <span className="store-price-input"><span>GH₵</span><input type="number" min={item.basePrice} step="0.01" value={item.price} onChange={(event) => setStoreProducts((items) => items.map((product) => product.code === item.code ? { ...product, price: event.target.value } : product))} /></span>
+                  </label>
+                ))}
+                {!storeProducts.length && <div className="dashboard-empty">No active catalog products are available.</div>}
+              </div>
+              <div className="store-earnings-list">
+                <PanelTitle title="Recent delivered earnings" detail={`Available earnings: GH₵ ${data?.stats.earnings ?? "0.00"}`} />
+                {data?.earnings.map((earning) => <div key={earning.id}><span>GH₵ {earning.amount}</span><small>{earning.orderRef} · {new Date(earning.createdAt).toLocaleString()}</small></div>)}
+                {!data?.earnings.length && <div className="dashboard-empty">Store earnings appear after customer orders are delivered.</div>}
+              </div>
+            </section>
+          </div>
+        )}
+
         {tab === "api" && (
+          <div className="dashboard-stack">
           <section className="dashboard-panel">
-            <PanelTitle title="API access" detail="Keys are issued and managed by operations" />
+            <PanelTitle title="Create an API key" detail="Keys are private credentials; the secret is shown only once" />
+            <form className="dashboard-form api-create-form" onSubmit={createApiKey}>
+              <label>Key name<input value={newKeyName} onChange={(event) => setNewKeyName(event.target.value)} minLength={2} maxLength={80} required placeholder="My ordering integration" /></label>
+              <fieldset><legend>Permissions</legend>{[
+                ["catalog:read", "Read catalog"], ["orders:create", "Create wallet orders"],
+                ["orders:read", "Read orders"], ["wallet:read", "Read wallet balance"],
+                ["webhooks:manage", "Manage webhooks"],
+              ].map(([scope, label]) => <label key={scope}><input type="checkbox" checked={newKeyScopes.includes(scope)} onChange={(event) => setNewKeyScopes((current) => event.target.checked ? [...current, scope] : current.filter((item) => item !== scope))} />{label}</label>)}</fieldset>
+              <button className="dashboard-primary" disabled={busy || !newKeyScopes.length}>{busy ? "Creating…" : "Create API key"}</button>
+            </form>
+            {issuedToken && <div className="issued-token-panel"><strong>Copy this key now</strong><code>{issuedToken}</code><button type="button" onClick={() => void navigator.clipboard.writeText(issuedToken)}>Copy key</button></div>}
+          </section>
+          <section className="dashboard-panel">
+            <PanelTitle title="Active API keys" detail="Revoke a key immediately if it may have been exposed" />
             <div className="api-key-list">
               {data?.apiKeys.map((key) => (
-                <div key={key.id}><span className="partner-avatar">API</span><div><strong>{key.name}</strong><small>{key.prefix}… · {key.scopes.join(", ")}</small></div><b>{key.lastUsedAt ? `Used ${new Date(key.lastUsedAt).toLocaleString()}` : "Never used"}</b></div>
+                <div key={key.id}><span className="partner-avatar">API</span><div><strong>{key.name}</strong><small>{key.prefix}… · {key.scopes.join(", ")}</small></div><b>{key.lastUsedAt ? `Used ${new Date(key.lastUsedAt).toLocaleString()}` : "Never used"}</b><button type="button" disabled={busy} onClick={() => void revokeApiKey(key.id)}>Revoke</button></div>
               ))}
               {!data?.apiKeys.length && <div className="dashboard-empty">No active API keys.</div>}
             </div>
             <div className="dashboard-form"><a className="dashboard-primary" href="/docs">Open API documentation</a></div>
           </section>
+          </div>
         )}
       </section>
     </div>

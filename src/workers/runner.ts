@@ -90,9 +90,18 @@ async function dispatchOrder(orderId: string): Promise<void> {
       },
     });
     if (changed.count && nextStatus !== OrderStatus.dispatching) {
+      if (nextStatus === OrderStatus.delivered && order.storeOwnerId && order.resellerCost) {
+        await tx.resellerEarning.create({
+          data: {
+            resellerId: order.storeOwnerId,
+            orderId: order.id,
+            amount: order.price.sub(order.resellerCost),
+          },
+        });
+      }
       await enqueueOrderWebhook(
         tx,
-        order.userId,
+        order.userId ?? order.storeOwnerId,
         nextStatus === OrderStatus.delivered ? "order.delivered" : "order.failed",
         { ...order, status: nextStatus },
       );
@@ -116,7 +125,10 @@ async function pollDispatch(payload: Record<string, unknown>): Promise<boolean> 
   const orderId = typeof payload.orderId === "string" ? payload.orderId : "";
   const providerRef = typeof payload.providerRef === "string" ? payload.providerRef : "";
   if (!orderId || !providerRef) throw new Error("Dispatch polling job is malformed.");
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true, userId: true, ref: true } });
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { status: true, userId: true, storeOwnerId: true, resellerCost: true, price: true, ref: true },
+  });
   if (!order || order.status !== OrderStatus.dispatching) return false;
   const result = await getFulfillmentProvider().checkStatus(providerRef);
   if (result.status === "delivered" || result.status === "failed") {
@@ -132,9 +144,18 @@ async function pollDispatch(payload: Record<string, unknown>): Promise<boolean> 
         },
       });
       if (changed.count) {
+        if (nextStatus === OrderStatus.delivered && order.storeOwnerId && order.resellerCost) {
+          await tx.resellerEarning.create({
+            data: {
+              resellerId: order.storeOwnerId,
+              orderId,
+              amount: order.price.sub(order.resellerCost),
+            },
+          });
+        }
         await enqueueOrderWebhook(
           tx,
-          order.userId,
+          order.userId ?? order.storeOwnerId,
           nextStatus === OrderStatus.delivered ? "order.delivered" : "order.failed",
           { id: orderId, ref: order.ref, status: nextStatus },
         );

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { OrderStatus, Prisma } from "@prisma/client";
 import { priceFor } from "@/domain/pricing";
+import { meetsStorePriceFloor } from "@/domain/storefront";
 import { prisma } from "@/lib/prisma";
 
 export class OrderValidationError extends Error {}
@@ -48,6 +49,63 @@ export async function createGuestOrder(input: {
     include: { product: { include: { network: true } } },
   });
   return order;
+}
+
+export async function createStorefrontOrder(input: {
+  storeSlug: string;
+  productCode: string;
+  recipientMsisdn?: string;
+  afaDetails?: Record<string, string>;
+}) {
+  const reseller = await prisma.user.findUnique({
+    where: { storeSlug: input.storeSlug },
+    select: { id: true, storeName: true, storeSlug: true, role: true },
+  });
+  if (!reseller || (reseller.role !== "agent" && reseller.role !== "b2b")) {
+    throw new OrderValidationError("This reseller storefront is unavailable.");
+  }
+  const product = await prisma.product.findFirst({
+    where: { code: input.productCode, active: true, network: { active: true } },
+    include: {
+      network: true,
+      tierPrices: true,
+      storePrices: { where: { resellerId: reseller.id } },
+    },
+  });
+  if (!product) throw new OrderValidationError("This product is no longer available.");
+  if (product.kind === "data" && (!input.recipientMsisdn || input.afaDetails)) {
+    throw new OrderValidationError("The submitted details do not match the selected product.");
+  }
+  if (product.kind === "afa" && (!input.afaDetails || !input.recipientMsisdn)) {
+    throw new OrderValidationError("AFA registration details and contact phone number are required.");
+  }
+  if (product.kind === "afa" && product.network.slug !== "mtn") {
+    throw new OrderValidationError("AFA registration is currently supported for MTN numbers only.");
+  }
+
+  const resellerCost = priceFor(product, "agent");
+  const configuredPrice = product.storePrices[0]?.price;
+  const sellingPrice = Number(configuredPrice ?? resellerCost);
+  if (!meetsStorePriceFloor(sellingPrice, product)) {
+    throw new OrderValidationError("The reseller's price is below the current minimum. Contact the reseller.");
+  }
+  const ref = `DDH-${randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}`;
+  return prisma.order.create({
+    data: {
+      ref,
+      productId: product.id,
+      storeOwnerId: reseller.id,
+      storefrontSlug: reseller.storeSlug,
+      resellerCost: resellerCost.toFixed(2),
+      recipientMsisdn: input.recipientMsisdn ? normalizeMsisdn(input.recipientMsisdn) : undefined,
+      afaDetails: input.afaDetails as Prisma.InputJsonValue | undefined,
+      price: sellingPrice.toFixed(2),
+      status: OrderStatus.pending_payment,
+      paymentMethod: "moolre",
+      paymentReference: ref,
+      nonRefundableAck: true,
+    },
+  });
 }
 
 export async function createApiWalletOrder(input: {

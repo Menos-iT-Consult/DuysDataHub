@@ -10,7 +10,7 @@ export async function GET(
   if (principal instanceof Response) return principal;
   const { ref } = await context.params;
   const order = await prisma.order.findFirst({
-    where: { ref, userId: principal.userId },
+    where: { ref, OR: [{ userId: principal.userId }, { storeOwnerId: principal.userId }] },
     include: { product: { include: { network: { select: { name: true, slug: true } } } } },
   });
   if (!order) return apiError(404, "order_not_found", "Order not found.");

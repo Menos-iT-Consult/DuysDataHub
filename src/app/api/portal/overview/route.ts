@@ -7,9 +7,9 @@ export async function GET() {
     return Response.json({ error: "Partner access is required." }, { status: 403 });
   }
 
-  const [orders, ledger, apiKeys, productCount, spend] = await Promise.all([
+  const [orders, ledger, apiKeys, productCount, spend, storeOrderCount, earnings, earningTotal] = await Promise.all([
     prisma.order.findMany({
-      where: { userId: user.id },
+      where: { OR: [{ userId: user.id }, { storeOwnerId: user.id }] },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { product: { include: { network: true } } },
@@ -26,6 +26,14 @@ export async function GET() {
     }),
     prisma.product.count({ where: { active: true } }),
     prisma.order.aggregate({ where: { userId: user.id }, _sum: { price: true }, _count: { id: true } }),
+    prisma.order.count({ where: { storeOwnerId: user.id } }),
+    prisma.resellerEarning.findMany({
+      where: { resellerId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      include: { order: { select: { ref: true } } },
+    }),
+    prisma.resellerEarning.aggregate({ where: { resellerId: user.id }, _sum: { amount: true } }),
   ]);
 
   return Response.json({
@@ -37,9 +45,10 @@ export async function GET() {
       balance: user.walletBalance.toFixed(2),
     },
     stats: {
-      orderCount: spend._count.id,
+      orderCount: spend._count.id + storeOrderCount,
       spend: spend._sum.price?.toFixed(2) ?? "0.00",
       productCount,
+      earnings: earningTotal._sum.amount?.toFixed(2) ?? "0.00",
     },
     orders: orders.map((order) => ({
       ref: order.ref,
@@ -59,5 +68,11 @@ export async function GET() {
       createdAt: entry.createdAt.toISOString(),
     })),
     apiKeys,
+    earnings: earnings.map((earning) => ({
+      id: earning.id,
+      orderRef: earning.order.ref,
+      amount: earning.amount.toFixed(2),
+      createdAt: earning.createdAt.toISOString(),
+    })),
   });
 }

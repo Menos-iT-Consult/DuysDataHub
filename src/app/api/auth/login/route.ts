@@ -1,4 +1,3 @@
-import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { verifyPassword } from "@/lib/password";
@@ -7,11 +6,12 @@ import { sessionCookieName, sessionExpiry, signSession } from "@/lib/session";
 import { isSameOrigin } from "@/lib/request-security";
 
 const loginSchema = z.object({
-  email: z.string().email().max(254),
+  identifier: z.string().trim().min(1).max(254).optional(),
+  email: z.string().email().max(254).optional(),
   password: z.string().min(1).max(200),
-});
+}).refine((value) => Boolean(value.identifier || value.email));
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "Invalid request origin." }, { status: 403 });
   let payload: unknown;
   try {
@@ -21,9 +21,10 @@ export async function POST(request: NextRequest) {
   }
   const parsed = loginSchema.safeParse(payload);
   if (!parsed.success) return Response.json({ error: "Email or password is incorrect." }, { status: 401 });
+  const identifier = (parsed.data.identifier ?? parsed.data.email!).toLowerCase();
   const clientIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     request.headers.get("x-real-ip") ?? "unknown";
-  const accountHash = createHash("sha256").update(parsed.data.email.toLowerCase()).digest("hex").slice(0, 16);
+  const accountHash = createHash("sha256").update(identifier).digest("hex").slice(0, 16);
   const rateKey = `login:${createHash("sha256").update(clientIp).digest("hex").slice(0, 24)}:${accountHash}`;
   const [bucket] = await prisma.$queryRaw<Array<{ count: number }>>`
     INSERT INTO "RateLimitBucket" ("key", "count", "windowStart", "updatedAt")
@@ -41,7 +42,9 @@ export async function POST(request: NextRequest) {
     RETURNING "count"
   `;
   if (bucket.count > 8) return Response.json({ error: "Too many sign-in attempts. Try again shortly." }, { status: 429 });
-  const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() } });
+  const user = await prisma.user.findFirst({
+    where: { OR: [{ email: identifier }, { username: identifier }] },
+  });
   if (!user?.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
     return Response.json({ error: "Email or password is incorrect." }, { status: 401 });
   }
