@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 
 type Product = {
   code: string;
@@ -41,6 +42,7 @@ export default function HomePage() {
   const [tracked, setTracked] = useState<TrackedOrder[]>([]);
   const [catalogError, setCatalogError] = useState("");
   const [tracking, setTracking] = useState(false);
+  const [noticeVisible, setNoticeVisible] = useState(true);
 
   useEffect(() => {
     fetch("/api/v1/catalog")
@@ -58,6 +60,12 @@ export default function HomePage() {
   const currentNetwork = networks.find((network) => network.id === networkId);
   const dataProducts = currentNetwork?.products.filter((product) => product.kind === "data") ?? [];
   const afaProducts = currentNetwork?.products.filter((product) => product.kind === "afa") ?? [];
+
+  function chooseNetwork(id: string) {
+    setNetworkId(id);
+    setSelected(null);
+    document.getElementById("bundle-picker")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   const canSubmit = useMemo(() => {
     if (!selected || !accepted || loading) return false;
@@ -172,29 +180,68 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="container grid gap-8 pb-16 lg:grid-cols-[1.4fr_.8fr]">
+      <section className="container storefront-start">
+        {noticeVisible && (
+          <div className="storefront-notice" role="status">
+            <span className="notice-icon" aria-hidden="true">i</span>
+            <p><strong>Guest checkout is ready.</strong> Choose a network and bundle below; you can track the order without creating an account.</p>
+            <button type="button" onClick={() => setNoticeVisible(false)} aria-label="Dismiss notice">×</button>
+          </div>
+        )}
+
+        <div className="start-section-heading">
+          <div>
+            <span className="eyebrow">QUICK START</span>
+            <h2>Place a new order</h2>
+            <p>Pick your network to see its current bundles.</p>
+          </div>
+          <a className="text-link" href="#track-order">Track an existing order <span aria-hidden="true">→</span></a>
+        </div>
+
+        <div className="storefront-quick-grid" aria-label="Choose mobile network">
+          {networks.map((network) => (
+            <button
+              type="button"
+              key={network.id}
+              className={`network-quick-card ${networkId === network.id ? "selected" : ""}`}
+              onClick={() => chooseNetwork(network.id)}
+              aria-pressed={networkId === network.id}
+            >
+              <span className="network-logo" style={{ "--network-color": networkColors[network.id] ?? "#0c8b59" } as CSSProperties}>
+                {network.id === "airteltigo" ? "AT" : network.name.slice(0, 1)}
+              </span>
+              <span className="network-quick-info"><strong>{network.name}</strong><small>{network.products.filter((item) => item.kind === "data").length} data bundles</small></span>
+              <span className="network-quick-cta">{networkId === network.id ? "Selected" : "Choose"} <span aria-hidden="true">→</span></span>
+            </button>
+          ))}
+          {!networks.length && !catalogError && (
+            <div className="network-quick-loading">Loading networks…</div>
+          )}
+        </div>
+
+        <div className="reseller-promo">
+          <div className="promo-icon" aria-hidden="true">↗</div>
+          <div className="promo-copy">
+            <span className="eyebrow">FOR RESELLERS & BUSINESSES</span>
+            <h2>Grow your data business with partner pricing</h2>
+            <p>Manage a prepaid wallet, view your tier prices, and integrate orders through the developer API.</p>
+          </div>
+          <div className="promo-actions">
+            <a className="primary-button" href="/portal">Partner portal <span aria-hidden="true">→</span></a>
+            <a className="promo-docs-link" href="/docs">Explore the API</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="bundle-picker" className="container grid scroll-mt-6 gap-8 pb-16 lg:grid-cols-[1.4fr_.8fr]">
         <div>
           <div className="mb-5 flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-extrabold">Choose your bundle</h2>
+              <span className="eyebrow">AVAILABLE PRODUCTS</span>
+              <h2 className="mt-1 text-xl font-extrabold">Choose your bundle</h2>
               <p className="mt-1 text-sm text-[#64746b]">Select a network and product to continue.</p>
             </div>
             <span className="hidden rounded-full bg-[#f0f5f1] px-3 py-2 text-xs font-bold text-[#53645a] sm:inline">GHS · Ghana</span>
-          </div>
-          <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Mobile networks">
-            {networks.map((network) => (
-              <button
-                key={network.id}
-                type="button"
-                role="tab"
-                aria-selected={networkId === network.id}
-                className="network-tab font-bold"
-                onClick={() => { setNetworkId(network.id); setSelected(null); }}
-              >
-                <span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: networkColors[network.id] ?? "#0c8b59" }} />
-                {network.name}
-              </button>
-            ))}
           </div>
           {catalogError ? (
             <div className="soft-card p-5 text-sm text-[#64746b]">{catalogError}</div>
@@ -296,7 +343,7 @@ export default function HomePage() {
         </aside>
       </section>
 
-      <section className="bg-[#f5f8f6] py-12">
+      <section id="track-order" className="scroll-mt-6 bg-[#f5f8f6] py-12">
         <div className="container grid gap-8 md:grid-cols-[.8fr_1.2fr]">
           <div>
             <h2 className="text-2xl font-extrabold">Track an order</h2>

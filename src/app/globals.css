@@ -34,9 +34,34 @@ button { cursor: pointer; }
 .primary-button:disabled { opacity: .55; cursor: not-allowed; }
 .soft-card { background: var(--surface); border: 1px solid #e8eee9; border-radius: 18px; }
 .policy-box { background: #fff9e9; border: 1px solid #f1dfab; border-radius: 12px; }
+.eyebrow { color:#718078;font-size:10px;font-weight:800;letter-spacing:.13em; }
+.storefront-start { padding-top:24px;padding-bottom:38px; }
+.storefront-notice { display:flex;align-items:center;gap:12px;border:1px solid #cfe7d7;border-radius:12px;background:#f0f8f2;padding:11px 14px;color:#365847; }
+.storefront-notice p { flex:1;margin:0;font-size:12px;line-height:1.55; }.storefront-notice strong{color:#17643e}
+.notice-icon { width:21px;height:21px;flex:none;border-radius:50%;display:grid;place-items:center;background:#d9efdf;color:#087147;font-size:12px;font-weight:900;font-family:serif;font-style:italic; }
+.storefront-notice button { border:0;background:transparent;color:#61776a;font-size:21px;line-height:1; }
+.start-section-heading { display:flex;align-items:end;justify-content:space-between;gap:16px;margin:27px 0 13px; }.start-section-heading h2{margin:4px 0;font-size:23px;font-weight:900;letter-spacing:-.03em}.start-section-heading p{margin:0;color:#718078;font-size:13px}
+.text-link,.promo-docs-link { color:#087147;font-size:12px;font-weight:800;text-decoration:none; }.text-link:hover,.promo-docs-link:hover{text-decoration:underline}
+.storefront-quick-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px; }
+.network-quick-card { display:flex;align-items:center;gap:12px;min-width:0;border:1px solid #e3ebe5;border-radius:14px;background:white;padding:13px;text-align:left;transition:border-color .15s,box-shadow .15s,transform .15s; }
+.network-quick-card:hover { border-color:#a9d8bb;transform:translateY(-1px);box-shadow:0 7px 20px #173a250d; }.network-quick-card.selected{border-color:#41a96e;box-shadow:0 0 0 2px #d9f0e1}
+.network-logo { width:39px;height:39px;flex:none;border:1px solid color-mix(in srgb,var(--network-color) 45%,white);border-radius:11px;background:color-mix(in srgb,var(--network-color) 14%,white);color:#26352d;display:grid;place-items:center;font-size:14px;font-weight:900; }
+.network-quick-info { min-width:0;flex:1; }.network-quick-info strong,.network-quick-info small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.network-quick-info strong{font-size:13px}.network-quick-info small{margin-top:4px;color:#839087;font-size:10px}
+.network-quick-cta { flex:none;color:#087147;font-size:10px;font-weight:800; }.network-quick-cta span{margin-left:3px}
+.network-quick-loading { grid-column:1/-1;border:1px dashed #dce6df;border-radius:13px;background:#fff;padding:18px;color:#718078;font-size:12px;text-align:center; }
+.reseller-promo { display:flex;align-items:center;gap:15px;margin-top:16px;border:1px solid #dfe9e2;border-radius:16px;background:linear-gradient(110deg,#f3faf5,#fff);padding:17px 19px; }
+.promo-icon { width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;background:#ddf1e4;color:#087147;font-size:24px;font-weight:700; }
+.promo-copy { min-width:0;flex:1; }.promo-copy h2{margin:4px 0;font-size:15px;font-weight:900}.promo-copy p{margin:0;color:#718078;font-size:11px;line-height:1.5}
+.promo-actions { display:flex;flex-direction:column;align-items:center;gap:7px;flex:none }.promo-actions .primary-button{padding:10px 13px;font-size:11px}
+.product-card { min-height:130px; }
+.network-quick-card:focus-visible,.storefront-notice button:focus-visible,.text-link:focus-visible { outline:3px solid #93d6aa;outline-offset:3px; }
 @media (max-width: 640px) {
   .container { width: min(100% - 28px, 1120px); }
   .hero { padding-top: 40px; }
+  .storefront-start { padding-top:16px;padding-bottom:25px; }.storefront-notice{align-items:flex-start}.storefront-notice .notice-icon{margin-top:2px}
+  .start-section-heading { align-items:flex-start;flex-direction:column;margin-top:22px;gap:9px }.start-section-heading h2{font-size:21px}
+  .storefront-quick-grid { grid-template-columns:1fr;gap:8px }.network-quick-card{padding:10px 12px}
+  .reseller-promo { align-items:flex-start;flex-wrap:wrap;padding:14px }.promo-icon{width:34px;height:34px}.promo-copy{flex:1 1 calc(100% - 55px)}.promo-actions{width:100%;flex-direction:row;justify-content:flex-start;padding-left:49px}.promo-actions .primary-button{padding:9px 11px}
 }
 
 .admin-page { min-height: calc(100vh - 76px); background: #f3f6f4; }
