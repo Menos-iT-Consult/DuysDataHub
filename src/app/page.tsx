@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
+import { ThemeToggle } from "./theme-provider";
 
 type Product = {
   code: string;
@@ -245,6 +246,7 @@ export default function HomePage() {
             <div className="store-hero-actions">
               <a href="#track-order"><span aria-hidden="true">⌕</span> Track order</a>
               <Link href="/portal"><span aria-hidden="true">♙</span> Partner portal</Link>
+              <ThemeToggle />
             </div>
           </div>
         </header>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { ThemeToggle } from "@/app/theme-provider";
 
 type Tab = "overview" | "place" | "orders" | "wallet" | "api";
 type Overview = {
@@ -103,6 +104,7 @@ export function PartnerConsole() {
             <span className="partner-header-meta">{tab === "overview" ? "Manage orders, wallet activity, and your business in one place." : "Secure partner tools and tier pricing."}</span>
           </div>
           <div className="partner-header-actions">
+            <ThemeToggle />
             <button
               type="button"
               className="dashboard-menu-toggle"

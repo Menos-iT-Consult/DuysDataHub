@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TYPE "UserRole" AS ENUM ('agent', 'b2b', 'ops_admin', 'super_admin');
 CREATE TYPE "ProductKind" AS ENUM ('data', 'afa');
 CREATE TYPE "OrderStatus" AS ENUM ('created', 'pending_payment', 'paid', 'wallet_reserved', 'dispatching', 'delivered', 'failed_dispatch', 'cancelled');
@@ -26,7 +28,7 @@ CREATE TABLE "Network" (
 CREATE UNIQUE INDEX "Network_slug_key" ON "Network"("slug");
 
 CREATE TABLE "Product" (
-  "id" TEXT NOT NULL, "networkId" TEXT NOT NOT NULL, "code" TEXT NOT NULL, "name" TEXT NOT NULL,
+  "id" TEXT NOT NULL, "networkId" TEXT NOT NULL, "code" TEXT NOT NULL, "name" TEXT NOT NULL,
   "kind" "ProductKind" NOT NULL, "description" TEXT, "dataAmount" TEXT,
   "retailPrice" DECIMAL(12,2) NOT NULL, "active" BOOLEAN NOT NULL DEFAULT true,
   "providerProductCode" TEXT, "afaFields" JSONB,
@@ -76,7 +78,7 @@ CREATE INDEX "WalletLedgerEntry_userId_createdAt_idx" ON "WalletLedgerEntry"("us
 
 CREATE TABLE "ApiKey" (
   "id" TEXT NOT NULL, "userId" TEXT NOT NULL, "name" TEXT NOT NULL, "prefix" TEXT NOT NULL,
-  "secretHash" TEXT NOT NULL, "scopes" TEXT[], "ipAllowlist" TEXT[], "active" BOOLEAN NOT NULL DEFAULT true,
+  "secretHash" TEXT NOT NULL, "scopes" TEXT[] NOT NULL, "ipAllowlist" TEXT[] NOT NULL, "active" BOOLEAN NOT NULL DEFAULT true,
   "lastUsedAt" TIMESTAMP(3), "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "ApiKey_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "ApiKey_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -107,7 +109,7 @@ CREATE INDEX "Job_status_availableAt_idx" ON "Job"("status","availableAt");
 
 CREATE TABLE "OutboundWebhook" (
   "id" TEXT NOT NULL, "userId" TEXT NOT NULL, "url" TEXT NOT NULL, "secretEncrypted" TEXT NOT NULL,
-  "events" TEXT[], "active" BOOLEAN NOT NULL DEFAULT true,
+  "events" TEXT[] NOT NULL, "active" BOOLEAN NOT NULL DEFAULT true,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "OutboundWebhook_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "OutboundWebhook_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -169,3 +171,5 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER validate_order_status_transition
 BEFORE UPDATE OF "status" ON "Order"
 FOR EACH ROW EXECUTE FUNCTION validate_order_transition();
+
+COMMIT;

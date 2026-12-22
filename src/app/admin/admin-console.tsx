@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { ThemeToggle } from "@/app/theme-provider";
 
 type Tab = "overview" | "orders" | "catalog" | "partners" | "wallet" | "system";
 type AdminData = {
@@ -226,6 +227,7 @@ export function AdminConsole() {
         <header className="admin-header">
           <div><p>Operations workspace</p><h1>{tabs.find((item) => item.id === tab)?.label}</h1></div>
           <div className="admin-header-actions">
+            <ThemeToggle />
             <button
               type="button"
               className="dashboard-menu-toggle"

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { ThemeProvider, ThemeToggle } from "./theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,13 +13,15 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
   return (
     <html lang="en">
       <body>
+        <ThemeProvider>
         <div className="topbar">
           <div className="container flex items-center justify-between">
             <Link href="/" className="flex items-center gap-3 no-underline">
               <span className="brand-mark">D</span>
-              <span className="text-lg font-extrabold tracking-tight text-[#15241d]">DuysDataHub</span>
+              <span className="site-brand-name text-lg font-extrabold tracking-tight">DuysDataHub</span>
             </Link>
             <nav className="flex items-center gap-6 text-sm font-semibold text-[#53645a]">
+              <ThemeToggle />
               <Link className="hover:text-[#087147]" href="/docs">API docs</Link>
               <Link className="hover:text-[#087147]" href="/portal">Partner portal</Link>
             </nav>
@@ -31,6 +34,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             <span>Secure checkout · Ghana networks · Non-refundable after submission</span>
           </div>
         </footer>
+        </ThemeProvider>
       </body>
     </html>
   );
