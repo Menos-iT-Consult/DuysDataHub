@@ -37,7 +37,7 @@ The seed catalog is **demonstration data**. Prices and AFA product availability 
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `APP_URL` | Public application URL used in payment return links |
+| `APP_URL` | Canonical public application URL used in payment return links; same-origin checks use the current request host so Vercel deployment aliases work |
 | `SESSION_SECRET` | Reserved for signed user sessions; use a random 32+ character secret |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | One-time first-super-admin bootstrap credentials; remove the password after account creation |
 | `API_KEY_PEPPER` | Secret pepper used for SHA-256 API-key hashes |
@@ -125,7 +125,7 @@ The Next.js app and API can be deployed directly on Vercel. Vercel does not run 
 2. Add these Vercel project environment variables for Production and Preview: `DATABASE_URL`, `APP_URL`, `SESSION_SECRET`, `API_KEY_PEPPER`, `CRON_SECRET`, `PAYMENT_PROVIDER`, `FULFILLMENT_PROVIDER`, and the provider secrets.
 3. Set `PAYMENT_PROVIDER=mock` and `FULFILLMENT_PROVIDER=mock` only for non-production preview environments. Production must use verified Moolre/Gigzhub configuration.
 4. Set `APP_URL=https://<project>.vercel.app` or the custom production domain.
-5. Run `npm run db:deploy` locally or in a release CI job against the production database after each migration. Do not run migrations at every serverless cold start.
+5. Before sending traffic to a deployment, run `npm run db:deploy` locally or in a release CI job with `DATABASE_URL` pointing to the exact production database. Confirm the command succeeds before deploying application code; migrations are not run at build time or at serverless cold starts. If Prisma reports a failed migration, recover its state and clean up any partial schema changes before retrying.
 6. Seed the catalog once with `npm run db:seed`, review every price, and configure `ADMIN_EMAIL` / `ADMIN_PASSWORD` in local `.env` before running `npm run bootstrap:admin`. For Vercel, add them as project environment variables, run the bootstrap from a secure shell with the production database URL, then remove `ADMIN_PASSWORD` from Vercel after sign-in is verified.
 7. Deploy; Vercel Cron will send requests to `/api/cron/process-jobs` with `CRON_SECRET`. The route verifies the bearer secret and also rejects anonymous direct invocation. Vercel's hosted Cron must remain enabled on a supported plan.
 8. Configure Moolre's webhook URL only after confirming its signing contract. Gigzhub callbacks are not configured; data-order status uses the documented polling endpoint.
