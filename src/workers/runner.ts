@@ -162,7 +162,7 @@ async function deliverWebhook(payload: Record<string, unknown>): Promise<void> {
       where: { id: delivery.id },
       data: { attempts: { increment: 1 }, lastError: "Webhook delivery attempt failed." },
     });
-    throw error;
+    throw new Error("Webhook delivery failed.");
   }
 }
 

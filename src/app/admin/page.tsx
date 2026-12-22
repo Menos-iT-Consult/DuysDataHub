@@ -17,14 +17,7 @@ export default async function AdminPage() {
     );
   }
   return (
-    <main className="container py-10">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-bold text-[#087147]">OPERATIONS</p>
-          <h1 className="mt-1 text-3xl font-black">Admin console</h1>
-        </div>
-        <div className="text-right text-sm text-[#64746b]">{user.email} · {user.role.replaceAll("_", " ")}</div>
-      </div>
+    <main className="admin-page">
       <AdminConsole />
     </main>
   );
