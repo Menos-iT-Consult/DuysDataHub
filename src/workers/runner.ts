@@ -52,7 +52,7 @@ async function claimJob(): Promise<ClaimedJob | null> {
 async function dispatchOrder(orderId: string): Promise<void> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { product: true },
+    include: { product: { include: { network: true } } },
   });
   if (!order) throw new Error("Order no longer exists.");
   if (!["paid", "wallet_reserved", "failed_dispatch", "dispatching"].includes(order.status)) return;
@@ -67,23 +67,38 @@ async function dispatchOrder(orderId: string): Promise<void> {
   const result = await provider.submitOrder({
     orderRef: order.ref,
     idempotencyKey: order.ref,
-    productCode: order.product.providerProductCode ?? order.product.code,
+    productCode: order.product.code,
+    providerProductCode: order.product.providerProductCode,
+    networkSlug: order.product.network.slug,
+    kind: order.product.kind,
+    dataAmount: order.product.dataAmount,
     recipientMsisdn: order.recipientMsisdn,
     afaDetails: order.afaDetails,
   });
+  const nextStatus = result.status === "delivered"
+    ? OrderStatus.delivered
+    : result.status === "failed" ? OrderStatus.failed_dispatch : OrderStatus.dispatching;
   await prisma.$transaction(async (tx) => {
     const changed = await tx.order.updateMany({
       where: { id: order.id, status: OrderStatus.dispatching },
       data: {
         providerRef: result.providerRef,
-        status: result.status === "delivered" ? OrderStatus.delivered : OrderStatus.dispatching,
+        status: nextStatus,
+        ...(nextStatus === OrderStatus.failed_dispatch
+          ? { failureReason: "Provider reported a fulfillment failure." }
+          : {}),
       },
     });
-    if (changed.count && result.status === "delivered") {
-      await enqueueOrderWebhook(tx, order.userId, "order.delivered", { ...order, status: "delivered" });
+    if (changed.count && nextStatus !== OrderStatus.dispatching) {
+      await enqueueOrderWebhook(
+        tx,
+        order.userId,
+        nextStatus === OrderStatus.delivered ? "order.delivered" : "order.failed",
+        { ...order, status: nextStatus },
+      );
     }
   });
-  if (result.status === "pending") {
+  if (result.status === "pending" && result.pollable !== false) {
     await prisma.job.upsert({
       where: { key: `poll:${order.id}` },
       create: {
@@ -104,14 +119,25 @@ async function pollDispatch(payload: Record<string, unknown>): Promise<boolean> 
   const order = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true, userId: true, ref: true } });
   if (!order || order.status !== OrderStatus.dispatching) return false;
   const result = await getFulfillmentProvider().checkStatus(providerRef);
-  if (result.status === "delivered") {
+  if (result.status === "delivered" || result.status === "failed") {
+    const nextStatus = result.status === "delivered" ? OrderStatus.delivered : OrderStatus.failed_dispatch;
     await prisma.$transaction(async (tx) => {
       const changed = await tx.order.updateMany({
         where: { id: orderId, status: OrderStatus.dispatching },
-        data: { status: OrderStatus.delivered },
+        data: {
+          status: nextStatus,
+          ...(nextStatus === OrderStatus.failed_dispatch
+            ? { failureReason: "Provider reported a fulfillment failure." }
+            : {}),
+        },
       });
       if (changed.count) {
-        await enqueueOrderWebhook(tx, order.userId, "order.delivered", { id: orderId, ref: order.ref, status: "delivered" });
+        await enqueueOrderWebhook(
+          tx,
+          order.userId,
+          nextStatus === OrderStatus.delivered ? "order.delivered" : "order.failed",
+          { id: orderId, ref: order.ref, status: nextStatus },
+        );
       }
     });
     return false;
@@ -204,7 +230,15 @@ async function complete(jobId: string): Promise<void> {
 }
 
 async function retry(job: ClaimedJob): Promise<void> {
-  const dead = job.attempts >= job.maxAttempts;
+  const payload = job.payload as Record<string, unknown>;
+  const failedOrder = job.type === "dispatch_order" && typeof payload.orderId === "string"
+    ? await prisma.order.findUnique({
+      where: { id: payload.orderId },
+      include: { product: true },
+    })
+    : null;
+  const dead = job.attempts >= job.maxAttempts ||
+    (failedOrder?.product.kind === "afa");
   const message = `${job.type} attempt failed; retry scheduled or job moved to dead letter.`;
   await prisma.$transaction(async (tx) => {
     await tx.job.update({
@@ -217,7 +251,6 @@ async function retry(job: ClaimedJob): Promise<void> {
       },
     });
     if (dead && (job.type === "dispatch_order" || job.type === "poll_dispatch")) {
-      const payload = job.payload as Record<string, unknown>;
       if (typeof payload.orderId === "string") {
         const order = await tx.order.findUnique({ where: { id: payload.orderId } });
         const changed = await tx.order.updateMany({

@@ -27,6 +27,7 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
 
 export function AdminConsole() {
   const [tab, setTab] = useState<Tab>("overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [data, setData] = useState<AdminData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -211,9 +212,9 @@ export function AdminConsole() {
     <div className="admin-layout">
       <aside className="admin-sidebar">
         <div className="admin-sidebar-brand"><span className="brand-mark">D</span><strong>DuysDataHub</strong></div>
-        <nav className="admin-nav" aria-label="Admin sections">
+        <nav className={`admin-nav ${mobileNavOpen ? "mobile-open" : ""}`} aria-label="Admin sections">
           {tabs.map((item) => (
-            <button key={item.id} type="button" className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
+            <button key={item.id} type="button" className={tab === item.id ? "active" : ""} onClick={() => { setTab(item.id); setMobileNavOpen(false); }}>
               <span>{item.icon}</span>{item.label}
             </button>
           ))}
@@ -225,6 +226,15 @@ export function AdminConsole() {
         <header className="admin-header">
           <div><p>Operations workspace</p><h1>{tabs.find((item) => item.id === tab)?.label}</h1></div>
           <div className="admin-header-actions">
+            <button
+              type="button"
+              className="dashboard-menu-toggle"
+              aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((open) => !open)}
+            >
+              <span /><span /><span />
+            </button>
             <button type="button" onClick={() => void refresh()} disabled={busy}>Refresh</button>
             <span className="admin-avatar">AD</span>
           </div>

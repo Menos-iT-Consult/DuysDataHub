@@ -25,6 +25,9 @@ export async function createGuestOrder(input: {
   if (product.kind === "afa" && (!input.afaDetails || !input.recipientMsisdn)) {
     throw new OrderValidationError("AFA registration details and contact phone number are required.");
   }
+  if (product.kind === "afa" && product.network.slug !== "mtn") {
+    throw new OrderValidationError("AFA registration is currently supported for MTN numbers only.");
+  }
   if (product.kind === "data" && input.afaDetails) {
     throw new OrderValidationError("The submitted details do not match the selected product.");
   }
@@ -62,12 +65,15 @@ export async function createApiWalletOrder(input: {
 
   const product = await prisma.product.findFirst({
     where: { code: input.productCode, active: true, network: { active: true } },
-    include: { tierPrices: true },
+    include: { tierPrices: true, network: true },
   });
   if (!product) throw new OrderValidationError("This product is not available.");
   if ((product.kind === "data" && (!input.recipientMsisdn || input.afaDetails)) ||
     (product.kind === "afa" && (!input.afaDetails || !input.recipientMsisdn))) {
     throw new OrderValidationError("The submitted details do not match the selected product.");
+  }
+  if (product.kind === "afa" && product.network.slug !== "mtn") {
+    throw new OrderValidationError("AFA registration is currently supported for MTN numbers only.");
   }
 
   const amount = new Prisma.Decimal(priceFor(product, input.role).toFixed(2));

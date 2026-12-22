@@ -11,7 +11,15 @@ describe("order validation", () => {
   it("validates AFA fields and API recipient details", () => {
     expect(orderInputSchema.safeParse({
       productCode: "MTN-AFA",
-      afaDetails: { fullName: "Ama Mensah", ghanaCardNumber: "GHA-1234", dateOfBirth: "1990-01-02", region: "Ashanti" },
+      recipientMsisdn: "0240000000",
+      afaDetails: {
+        fullName: "Ama Mensah",
+        ghanaCardNumber: "GHA-123456789-0",
+        dateOfBirth: "1990-01-02",
+        location: "Kumasi",
+        region: "Ashanti",
+        occupation: "Farmer",
+      },
       acceptNonRefundable: true,
     }).success).toBe(true);
     expect(apiOrderInputSchema.safeParse({

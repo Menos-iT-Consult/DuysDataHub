@@ -5,9 +5,11 @@ export const orderInputSchema = z.object({
   recipientMsisdn: z.string().regex(/^(?:\+233|0)\d{9}$/, "Enter a valid Ghanaian phone number").optional(),
   afaDetails: z.object({
     fullName: z.string().trim().min(2).max(120),
-    ghanaCardNumber: z.string().trim().min(5).max(40),
+    ghanaCardNumber: z.string().trim().regex(/^GHA-\d{9}-\d$/, "Enter a valid Ghana Card number"),
     dateOfBirth: z.string().date(),
+    location: z.string().trim().min(2).max(120),
     region: z.string().trim().min(2).max(80),
+    occupation: z.string().trim().min(2).max(120),
   }).optional(),
   acceptNonRefundable: z.literal(true),
 });

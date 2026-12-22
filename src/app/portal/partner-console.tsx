@@ -16,6 +16,7 @@ type Network = { id: string; name: string; products: CatalogProduct[] };
 
 export function PartnerConsole() {
   const [tab, setTab] = useState<Tab>("overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [data, setData] = useState<Overview | null>(null);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [network, setNetwork] = useState("");
@@ -83,15 +84,39 @@ export function PartnerConsole() {
     <div className="partner-layout">
       <aside className="partner-sidebar">
         <div className="admin-sidebar-brand"><span className="brand-mark">D</span><strong>Duys Partner</strong></div>
-        <nav className="admin-nav">
-          {tabs.map(([id, label, icon]) => <button type="button" key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}><span>{icon}</span>{label}</button>)}
+        <section className="partner-sidebar-wallet">
+          <span>WALLET BALANCE</span>
+          <strong>GH₵ {data?.account.balance ?? "0.00"}</strong>
+          <button type="button" onClick={() => setTab("wallet")}>View ledger <span aria-hidden="true">→</span></button>
+        </section>
+        <nav className={`admin-nav ${mobileNavOpen ? "mobile-open" : ""}`}>
+          {tabs.map(([id, label, icon]) => <button type="button" key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); setMobileNavOpen(false); }}><span>{icon}</span>{label}</button>)}
         </nav>
+        <div className="partner-sidebar-status"><i /> Partner account<br /><small>Tier pricing enabled</small></div>
         <button className="admin-back" onClick={() => void signOut()}>Sign out</button>
       </aside>
       <section className="partner-main">
         <header className="partner-header">
-          <div><p>Reseller workspace</p><h1>{tabs.find(([id]) => id === tab)?.[1]}</h1></div>
-          <div className="partner-user"><span>{data?.account.name?.slice(0, 2).toUpperCase() ?? "P"}</span><div><strong>{data?.account.name ?? data?.account.email}</strong><small>{data?.account.role}</small></div></div>
+          <div className="partner-header-copy">
+            <p>{tab === "overview" ? "YOUR PARTNER WORKSPACE" : "PARTNER WORKSPACE"}</p>
+            <h1>{tab === "overview" ? `Welcome back, ${data?.account.name ?? "Partner"}!` : tabs.find(([id]) => id === tab)?.[1]}</h1>
+            <span className="partner-header-meta">{tab === "overview" ? "Manage orders, wallet activity, and your business in one place." : "Secure partner tools and tier pricing."}</span>
+          </div>
+          <div className="partner-header-actions">
+            <button
+              type="button"
+              className="dashboard-menu-toggle"
+              aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((open) => !open)}
+            >
+              <span /><span /><span />
+            </button>
+            <div className="partner-header-balance"><span>WALLET BALANCE</span><strong>GH₵ {data?.account.balance ?? "0.00"}</strong></div>
+            <button type="button" onClick={() => setTab("wallet")}>View wallet</button>
+            <button type="button" onClick={() => setTab("orders")}>Track orders</button>
+            <div className="partner-user"><span>{data?.account.name?.slice(0, 2).toUpperCase() ?? "P"}</span><div><strong>{data?.account.name ?? data?.account.email}</strong><small>{data?.account.role}</small></div></div>
+          </div>
         </header>
         {message && <div className="dashboard-alert"><span>{message}</span><button onClick={() => setMessage("")}>×</button></div>}
 

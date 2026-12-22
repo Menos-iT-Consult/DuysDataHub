@@ -1,13 +1,16 @@
 import { PrismaClient, UserRole } from "@prisma/client";
+import { loadEnvConfig } from "@next/env";
 import { hashPassword } from "../src/lib/password";
+
+loadEnvConfig(process.cwd());
 
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
-  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
   if (!email || !password || password.length < 14) {
-    throw new Error("Set BOOTSTRAP_ADMIN_EMAIL and a BOOTSTRAP_ADMIN_PASSWORD of at least 14 characters.");
+    throw new Error("Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 14 characters in .env.");
   }
   const existing = await prisma.user.findFirst({ where: { role: UserRole.super_admin } });
   if (existing) throw new Error("A super_admin already exists; bootstrap is only allowed once.");
@@ -17,7 +20,7 @@ async function main() {
     create: { email, passwordHash: hashPassword(password), role: UserRole.super_admin, name: "Super Admin" },
     update: { passwordHash: hashPassword(password), role: UserRole.super_admin },
   });
-  console.log(`Bootstrapped super_admin ${email}. Remove the bootstrap credentials from the environment.`);
+  console.log(`Bootstrapped super_admin ${email}. Remove ADMIN_EMAIL and ADMIN_PASSWORD from .env after confirming sign-in.`);
 }
 
 main()

@@ -24,7 +24,6 @@ const catalog = [
       { code: "TELECEL-1GB", name: "1 GB", kind: "data", amount: "1 GB", price: "4.50" },
       { code: "TELECEL-2GB", name: "2 GB", kind: "data", amount: "2 GB", price: "8.50" },
       { code: "TELECEL-5GB", name: "5 GB", kind: "data", amount: "5 GB", price: "19.00" },
-      { code: "TELECEL-AFA", name: "AFA Registration", kind: "afa", amount: null, price: "10.00" },
     ],
   },
   {
@@ -36,7 +35,6 @@ const catalog = [
       { code: "AT-1GB", name: "1 GB", kind: "data", amount: "1 GB", price: "4.50" },
       { code: "AT-2GB", name: "2 GB", kind: "data", amount: "2 GB", price: "8.50" },
       { code: "AT-5GB", name: "5 GB", kind: "data", amount: "5 GB", price: "19.00" },
-      { code: "AT-AFA", name: "AFA Registration", kind: "afa", amount: null, price: "10.00" },
     ],
   },
 ] as const;
@@ -59,7 +57,9 @@ async function seed() {
           kind: item.kind,
           dataAmount: item.amount,
           retailPrice: item.price,
-          afaFields: item.kind === "afa" ? ["fullName", "ghanaCardNumber", "dateOfBirth", "region"] : undefined,
+          afaFields: item.kind === "afa"
+            ? ["fullName", "ghanaCardNumber", "dateOfBirth", "location", "region", "occupation"]
+            : undefined,
         },
         update: {
           networkId: network.id,
@@ -67,6 +67,9 @@ async function seed() {
           kind: item.kind,
           dataAmount: item.amount,
           retailPrice: item.price,
+          afaFields: item.kind === "afa"
+            ? ["fullName", "ghanaCardNumber", "dateOfBirth", "location", "region", "occupation"]
+            : undefined,
           active: true,
         },
       });
@@ -78,6 +81,12 @@ async function seed() {
           update: { price },
         });
       }
+    }
+    if (entry.slug !== "mtn") {
+      await prisma.product.updateMany({
+        where: { networkId: network.id, kind: "afa" },
+        data: { active: false },
+      });
     }
   }
 }
