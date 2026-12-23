@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Icon } from "./icon";
+import { Icon } from "./ui-icon";
 
 type Theme = "light" | "dark";
 type ThemeContextValue = { theme: Theme; toggleTheme: () => void };

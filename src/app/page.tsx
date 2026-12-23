@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 import { BrandLogo } from "./brand-logo";
 import { NetworkLogo } from "./network-logo";
 import { ThemeToggle } from "./theme-provider";
-import { Icon } from "./icon";
+import { Icon } from "./ui-icon";
 
 type Product = {
   code: string;

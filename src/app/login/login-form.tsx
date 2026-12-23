@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { PasswordInput } from "@/app/password-input";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
-import { Icon } from "@/app/icon";
+import { Icon } from "@/app/ui-icon";
 
 type Mode = "login" | "signup";
 

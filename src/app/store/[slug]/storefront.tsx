@@ -2,7 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { BrandLogo } from "@/app/brand-logo";
-import { Icon } from "@/app/icon";
+import { Icon } from "@/app/ui-icon";
 import { NetworkLogo } from "@/app/network-logo";
 
 type StoreProduct = { code: string; name: string; kind: "data" | "afa"; dataAmount: string | null; price: string };

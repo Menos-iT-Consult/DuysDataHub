@@ -5,8 +5,8 @@ import type { FormEvent, ReactNode } from "react";
 import Link from "next/link";
 import { ThemeToggle } from "@/app/theme-provider";
 import { BrandLogo } from "@/app/brand-logo";
-import { Icon } from "@/app/icon";
-import type { IconName } from "@/app/icon";
+import { Icon } from "@/app/ui-icon";
+import type { IconName } from "@/app/ui-icon";
 
 type Tab = "overview" | "place" | "bulk" | "orders" | "wallet" | "store" | "api";
 type Overview = {

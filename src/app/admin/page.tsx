@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getSessionUser } from "@/lib/session";
 import { AdminConsole } from "./admin-console";
-import { Icon } from "@/app/icon";
+import { Icon } from "@/app/ui-icon";
 
 export const dynamic = "force-dynamic";
 

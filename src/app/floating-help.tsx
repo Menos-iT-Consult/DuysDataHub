@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Icon } from "./icon";
+import { Icon } from "./ui-icon";
 
 type TrackedOrder = {
   ref: string;

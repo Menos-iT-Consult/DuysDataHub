@@ -6,8 +6,8 @@ import { ThemeToggle } from "@/app/theme-provider";
 import { PasswordInput } from "@/app/password-input";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { BrandLogo } from "@/app/brand-logo";
-import { Icon } from "@/app/icon";
-import type { IconName } from "@/app/icon";
+import { Icon } from "@/app/ui-icon";
+import type { IconName } from "@/app/ui-icon";
 
 type Tab = "overview" | "orders" | "catalog" | "partners" | "wallet" | "settlements" | "system";
 type AdminData = {

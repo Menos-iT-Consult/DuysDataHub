@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Icon } from "@/app/icon";
+import { Icon } from "@/app/ui-icon";
 
 const catalogRequest = `curl "https://your-domain.example/api/v1/catalog"`;
 
