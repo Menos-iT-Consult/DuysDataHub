@@ -10,6 +10,8 @@
 }
 
 * { box-sizing: border-box; }
+html, body { overflow-x: hidden; }
+@supports (overflow-x: clip) { html, body { overflow-x: clip; } }
 body {
   margin: 0;
   color: var(--ink);
@@ -410,3 +412,4 @@ body:has(.public-store-layout)>.topbar,body:has(.public-store-layout)>footer{dis
 :root[data-theme="dark"] .provider-offer-mapping small{color:#9eaca3}
 :root[data-theme="dark"] .bulk-order-result{border-color:#2d4035;background:#17231d;color:#e2ece5}
 @media(max-width:720px){.provider-catalog-controls{grid-template-columns:1fr}.provider-catalog-controls .dashboard-form{grid-template-columns:1fr}.bulk-order-result{grid-template-columns:1fr auto}.bulk-order-result small{grid-column:1/-1}}
+@media(max-width:760px){input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=file]):not([type=range]):not([type=color]):not([type=hidden]),select,textarea{font-size:16px!important}}
