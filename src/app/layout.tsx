@@ -2,13 +2,18 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { BrandLogo } from "./brand-logo";
+import { FloatingHelp } from "./floating-help";
 import { ThemeProvider, ThemeToggle } from "./theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "DuysDataHub | Ghana data bundles & AFA",
   description: "Buy mobile data bundles and AFA registration for Ghana networks.",
-  icons: { icon: "/images/DuysDataHub%20Logo.png" },
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
+    shortcut: "/favicon.svg",
+    apple: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
@@ -29,6 +34,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           </div>
         </div>
         {children}
+        <FloatingHelp />
         <footer className="border-t border-[#e8eee9] py-8 text-sm text-[#64746b]">
           <div className="container flex flex-wrap items-center justify-between gap-3">
             <span>© {new Date().getFullYear()} DuysDataHub</span>

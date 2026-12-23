@@ -6,6 +6,8 @@ import { ThemeToggle } from "@/app/theme-provider";
 import { PasswordInput } from "@/app/password-input";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { BrandLogo } from "@/app/brand-logo";
+import { Icon } from "@/app/icon";
+import type { IconName } from "@/app/icon";
 
 type Tab = "overview" | "orders" | "catalog" | "partners" | "wallet" | "settlements" | "system";
 type AdminData = {
@@ -38,14 +40,14 @@ type Withdrawal = {
   createdAt: string;
 };
 
-const tabs: Array<{ id: Tab; label: string; icon: string }> = [
-  { id: "overview", label: "Overview", icon: "▦" },
-  { id: "orders", label: "Orders", icon: "◎" },
-  { id: "catalog", label: "Catalog & pricing", icon: "▤" },
-  { id: "partners", label: "Partners & API", icon: "♙" },
-  { id: "wallet", label: "Wallet ledger", icon: "₵" },
-  { id: "settlements", label: "Settlements", icon: "⇄" },
-  { id: "system", label: "Jobs & providers", icon: "⚙" },
+const tabs: Array<{ id: Tab; label: string; icon: IconName }> = [
+  { id: "overview", label: "Overview", icon: "grid" },
+  { id: "orders", label: "Orders", icon: "orders" },
+  { id: "catalog", label: "Catalog & pricing", icon: "catalog" },
+  { id: "partners", label: "Partners & API", icon: "partners" },
+  { id: "wallet", label: "Wallet ledger", icon: "wallet" },
+  { id: "settlements", label: "Settlements", icon: "settlements" },
+  { id: "system", label: "System & support", icon: "settings" },
 ];
 
 function matchingGigzhubOffers(product: Product, offers: GigzhubOffer[]): GigzhubOffer[] {
@@ -77,6 +79,7 @@ export function AdminConsole() {
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [minimumWithdrawal, setMinimumWithdrawal] = useState("1.00");
+  const [whatsappSupportNumber, setWhatsappSupportNumber] = useState("");
   const [withdrawalReason, setWithdrawalReason] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,9 +103,10 @@ export function AdminConsole() {
       fetch("/api/admin/catalog/networks"),
       fetch("/api/admin/api-keys"),
       fetch("/api/admin/withdrawals"),
+      fetch("/api/admin/settings"),
     ]);
     if (responses.some((response) => !response.ok)) throw new Error("Could not load the admin dashboard.");
-    const [overview, catalog, gigzhubCatalog, accounts, carrierNetworks, keys, settlementData] = await Promise.all(responses.map((response) => response.json()));
+    const [overview, catalog, gigzhubCatalog, accounts, carrierNetworks, keys, settlementData, settings] = await Promise.all(responses.map((response) => response.json()));
     setData(overview);
     setProducts(catalog);
     setGigzhubOffers(gigzhubCatalog.offers);
@@ -113,6 +117,7 @@ export function AdminConsole() {
     setApiKeys(keys);
     setWithdrawals(settlementData.withdrawals);
     setMinimumWithdrawal(settlementData.minimum);
+    setWhatsappSupportNumber(settings.whatsappSupportNumber ?? "");
     setNewProduct((value) => ({ ...value, networkId: value.networkId || carrierNetworks[0]?.id || "" }));
   }, []);
 
@@ -167,6 +172,28 @@ export function AdminConsole() {
       setMessage(`Minimum withdrawal set to GH₵ ${result.minimum}.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not update the minimum.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveWhatsappSupportNumber(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ whatsappSupportNumber }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setWhatsappSupportNumber(result.whatsappSupportNumber ?? "");
+      setMessage(result.whatsappSupportNumber
+        ? "General WhatsApp support number saved."
+        : "General WhatsApp support number cleared.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update the WhatsApp support number.");
     } finally {
       setBusy(false);
     }
@@ -354,11 +381,11 @@ export function AdminConsole() {
         <nav className={`admin-nav ${mobileNavOpen ? "mobile-open" : ""}`} aria-label="Admin sections">
           {tabs.map((item) => (
             <button key={item.id} type="button" className={tab === item.id ? "active" : ""} onClick={() => { setTab(item.id); setMobileNavOpen(false); }}>
-              <span>{item.icon}</span>{item.label}
+              <span><Icon name={item.icon} size={17} /></span>{item.label}
             </button>
           ))}
         </nav>
-        <button className="admin-back" onClick={() => window.location.assign("/")}>← Back to storefront</button>
+        <button className="admin-back" onClick={() => window.location.assign("/")}><Icon name="arrowLeft" size={16} /> Back to storefront</button>
       </aside>
 
       <section className="admin-main">
@@ -380,7 +407,7 @@ export function AdminConsole() {
           </div>
         </header>
 
-        {message && <div className="dashboard-alert" role="status"><span>{message}</span><button onClick={() => setMessage("")}>×</button></div>}
+        {message && <div className="dashboard-alert" role="status"><span>{message}</span><button type="button" aria-label="Dismiss message" onClick={() => setMessage("")}><Icon name="close" size={16} /></button></div>}
 
         {tab === "overview" && (
           <div className="dashboard-stack">
@@ -690,25 +717,34 @@ export function AdminConsole() {
         )}
 
         {tab === "system" && (
-          <div className="dashboard-grid-wide">
+          <div className="dashboard-stack">
             <section className="dashboard-panel">
-              <PanelTitle title="Provider event log" detail="Raw payloads are hidden" />
-              <div className="event-list">
-                {data?.providerEvents.map((event) => (
-                  <div key={`${event.provider}-${event.eventId}`}><span className="event-dot" /><div><strong>{event.provider} · {event.eventType}</strong><small>{event.orderRef ?? "Unmatched event"} · {new Date(event.createdAt).toLocaleString()}</small></div></div>
-                ))}
-                {!data?.providerEvents.length && <div className="dashboard-empty">No provider events recorded.</div>}
-              </div>
+              <PanelTitle title="General WhatsApp support" detail="Used across the public site, except on reseller storefronts." />
+              <form className="dashboard-form" onSubmit={saveWhatsappSupportNumber}>
+                <label>WhatsApp number<input type="tel" value={whatsappSupportNumber} onChange={(event) => setWhatsappSupportNumber(event.target.value)} placeholder="+233 24 123 4567" maxLength={40} autoComplete="tel" /><small>Ghanaian number. Leave blank and save to disable WhatsApp support.</small></label>
+                <div><button className="dashboard-primary" disabled={busy}>{busy ? "Saving…" : "Save support number"}</button></div>
+              </form>
             </section>
-            <section className="dashboard-panel">
-              <PanelTitle title="System health" detail="Database-backed asynchronous processing" />
-              <div className="health-list">
-                <Health label="Waiting for payment" value={data?.counts.pendingPayment ?? 0} />
-                <Health label="Dispatch review" value={data?.counts.dispatchReview ?? 0} />
-                <Health label="Dead-letter jobs" value={data?.counts.deadLetters ?? 0} />
-                <Health label="Active API keys" value={data?.counts.apiKeys ?? 0} />
-              </div>
-            </section>
+            <div className="dashboard-grid-wide">
+              <section className="dashboard-panel">
+                <PanelTitle title="Provider event log" detail="Raw payloads are hidden" />
+                <div className="event-list">
+                  {data?.providerEvents.map((event) => (
+                    <div key={`${event.provider}-${event.eventId}`}><span className="event-dot" /><div><strong>{event.provider} · {event.eventType}</strong><small>{event.orderRef ?? "Unmatched event"} · {new Date(event.createdAt).toLocaleString()}</small></div></div>
+                  ))}
+                  {!data?.providerEvents.length && <div className="dashboard-empty">No provider events recorded.</div>}
+                </div>
+              </section>
+              <section className="dashboard-panel">
+                <PanelTitle title="System health" detail="Database-backed asynchronous processing" />
+                <div className="health-list">
+                  <Health label="Waiting for payment" value={data?.counts.pendingPayment ?? 0} />
+                  <Health label="Dispatch review" value={data?.counts.dispatchReview ?? 0} />
+                  <Health label="Dead-letter jobs" value={data?.counts.deadLetters ?? 0} />
+                  <Health label="Active API keys" value={data?.counts.apiKeys ?? 0} />
+                </div>
+              </section>
+            </div>
           </div>
         )}
       </section>
@@ -726,7 +762,7 @@ function Pipeline({ label, value }: { label: string; value: number }) {
   return <div className="pipeline-item"><div><span>{label}</span><strong>{value}</strong></div><div className="pipeline-bar"><i style={{ width: `${Math.min(100, value * 8)}%` }} /></div></div>;
 }
 function Attention({ label, value, onClick }: { label: string; value: number; onClick: () => void }) {
-  return <button type="button" className="attention-item" onClick={onClick}><span>{label}</span><b>{value}</b><i>›</i></button>;
+  return <button type="button" className="attention-item" onClick={onClick}><span>{label}</span><b>{value}</b><Icon name="arrowRight" size={14} /></button>;
 }
 function Health({ label, value }: { label: string; value: number }) {
   return <div className="health-item"><span>{label}</span><b>{value}</b></div>;

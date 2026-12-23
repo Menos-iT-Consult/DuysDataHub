@@ -6,6 +6,7 @@ import type { CSSProperties } from "react";
 import { BrandLogo } from "./brand-logo";
 import { NetworkLogo } from "./network-logo";
 import { ThemeToggle } from "./theme-provider";
+import { Icon } from "./icon";
 
 type Product = {
   code: string;
@@ -324,17 +325,17 @@ export default function HomePage() {
             <span className="store-sidebar-label">RETAIL CHECKOUT</span>
             <strong>No account needed</strong>
             <span>Pick a bundle and pay securely at checkout.</span>
-            <Link href="/register" onClick={() => setMobileNavOpen(false)}>Create reseller account <span aria-hidden="true">→</span></Link>
+            <Link href="/register" onClick={() => setMobileNavOpen(false)}>Create reseller account <Icon name="arrowRight" size={15} /></Link>
           </section>
           <span className="store-sidebar-label store-menu-label">MENU</span>
         <nav id="store-main-nav" className={`store-nav ${mobileNavOpen ? "open" : ""}`} aria-label="Main navigation">
-          <a className="active" href="#networks" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">◉</span> Buy data</a>
+          <a className="active" href="#networks" onClick={() => setMobileNavOpen(false)}><span><Icon name="bundle" size={16} /></span> Buy data</a>
           {networks.some((item) => item.products.some((product) => product.kind === "afa")) && (
-            <a href="#networks" onClick={(event) => { event.preventDefault(); setMobileNavOpen(false); chooseAfa(); }}><span aria-hidden="true">▣</span> AFA registration</a>
+            <a href="#networks" onClick={(event) => { event.preventDefault(); setMobileNavOpen(false); chooseAfa(); }}><span><Icon name="idCard" size={16} /></span> AFA registration</a>
           )}
-          <a href="#track-order" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">⌕</span> Track order</a>
-          <Link href="/login" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">♙</span> Partner sign in</Link>
-          <Link href="/docs" onClick={() => setMobileNavOpen(false)}><span aria-hidden="true">⌘</span> API documentation</Link>
+          <a href="#track-order" onClick={() => setMobileNavOpen(false)}><span><Icon name="search" size={16} /></span> Track order</a>
+          <Link href="/login" onClick={() => setMobileNavOpen(false)}><span><Icon name="partners" size={16} /></span> Partner sign in</Link>
+          <Link href="/docs" onClick={() => setMobileNavOpen(false)}><span><Icon name="api" size={16} /></span> API documentation</Link>
         </nav>
           <div className="store-sidebar-footer">
             <span className="store-status-dot" />
@@ -353,8 +354,8 @@ export default function HomePage() {
             </div>
             <p>{today || "Fast, simple mobile bundles"} <span className="store-online"><i /> No sign-up required</span></p>
             <div className="store-hero-actions">
-              <a href="#track-order"><span aria-hidden="true">⌕</span> Track order</a>
-              <Link href="/portal"><span aria-hidden="true">♙</span> Partner portal</Link>
+              <a href="#track-order"><Icon name="search" size={15} /> Track order</a>
+              <Link href="/portal"><Icon name="partners" size={15} /> Partner portal</Link>
               <ThemeToggle />
             </div>
           </div>
@@ -364,9 +365,9 @@ export default function HomePage() {
       <section className="storefront-start">
         {noticeVisible && (
           <div className="store-policy-alert" role="note">
-            <span className="store-alert-icon" aria-hidden="true">!</span>
+            <span className="store-alert-icon"><Icon name="alertTriangle" size={15} /></span>
             <p><strong>Before you order:</strong> Confirm the recipient number and AFA details. Orders are non-refundable once submitted, except verified system or provider failures reviewed by operations.</p>
-            <button type="button" onClick={() => setNoticeVisible(false)} aria-label="Dismiss notice">×</button>
+            <button type="button" onClick={() => setNoticeVisible(false)} aria-label="Dismiss notice"><Icon name="close" size={17} /></button>
           </div>
         )}
 
@@ -376,7 +377,7 @@ export default function HomePage() {
             <h2>Choose a service</h2>
             <p>Pick a network bundle or start an AFA registration.</p>
           </div>
-          <a className="text-link" href="#track-order">Track an existing order <span aria-hidden="true">→</span></a>
+          <a className="text-link" href="#track-order">Track an existing order <Icon name="arrowRight" size={15} /></a>
         </div>
 
         <div id="networks" className="store-network-grid" aria-label="Choose mobile network">
@@ -400,7 +401,7 @@ export default function HomePage() {
               </span>
               <strong className="store-network-name">{network.name} data</strong>
               <span className="store-network-detail">{network.products.filter((item) => item.kind === "data").length} bundles to choose from</span>
-              <span className="store-network-cta">Buy now <b aria-hidden="true">→</b></span>
+              <span className="store-network-cta">Buy now <Icon name="arrowRight" size={17} /></span>
             </button>
           ))}
           {afaNetwork && afaProduct && (
@@ -422,7 +423,7 @@ export default function HomePage() {
               </span>
               <strong className="store-network-name">AFA registration</strong>
               <span className="store-network-detail">Register with {afaNetwork.name} using your Ghana Card details.</span>
-              <span className="store-network-cta">Register now <b aria-hidden="true">→</b></span>
+              <span className="store-network-cta">Register now <Icon name="arrowRight" size={17} /></span>
             </button>
           )}
           {!networks.length && !catalogError && (
@@ -432,14 +433,14 @@ export default function HomePage() {
         </div>
 
         <div className="reseller-promo">
-          <div className="promo-icon" aria-hidden="true">↗</div>
+          <div className="promo-icon"><Icon name="externalLink" size={20} /></div>
           <div className="promo-copy">
             <span className="eyebrow">FOR RESELLERS & BUSINESSES</span>
             <h2>Need partner pricing?</h2>
             <p>Sign in for tier prices, wallet orders, account history, and developer API access.</p>
           </div>
           <div className="promo-actions">
-            <Link className="primary-button" href="/register">Create account <span aria-hidden="true">→</span></Link>
+            <Link className="primary-button" href="/register">Create account <Icon name="arrowRight" size={16} /></Link>
             <Link className="promo-docs-link" href="/login">Partner sign in</Link>
             <a className="promo-docs-link" href="/docs">Explore the API</a>
           </div>
@@ -481,7 +482,7 @@ export default function HomePage() {
                 disabled={loading}
                 onClick={() => setOrderModalOpen(false)}
               >
-                ×
+                <Icon name="close" size={18} />
               </button>
             </header>
             <p id="store-order-modal-description" className="store-order-modal-description">

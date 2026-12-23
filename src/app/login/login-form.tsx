@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { PasswordInput } from "@/app/password-input";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
+import { Icon } from "@/app/icon";
 
 type Mode = "login" | "signup";
 
@@ -54,7 +55,7 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
 
   return (
     <main className="auth-page container max-w-md py-12">
-      <Link href="/" className="text-sm font-bold text-[#087147]">← Storefront</Link>
+      <Link href="/" className="auth-back-link"><Icon name="arrowLeft" size={15} /> Storefront</Link>
       <span className="eyebrow mt-6 block">RESELLER PARTNER ACCESS</span>
       <h1 className="mt-2 text-3xl font-black">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
       <p className="mt-2 text-sm leading-6 text-[#64746b]">
@@ -109,6 +110,7 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
           {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create reseller account"}
         </button>
       </form>
+      <p className="auth-security-note"><span><Icon name="lock" size={13} /></span> Secure access to your partner account</p>
     </main>
   );
 }

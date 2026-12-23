@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { Icon } from "@/app/icon";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function OrderReceiptPage({ params }: { params: Promise<{ r
 
   return (
     <main className="container max-w-2xl py-12">
-      <Link href="/" className="text-sm font-bold text-[#087147]">← Storefront</Link>
+      <Link href="/" className="auth-back-link"><Icon name="arrowLeft" size={15} /> Storefront</Link>
       <div className="soft-card mt-6 p-6 sm:p-8">
         <p className="text-sm font-bold uppercase tracking-wide text-[#087147]">Order receipt</p>
         <h1 className="mt-2 text-3xl font-black">{order.ref}</h1>

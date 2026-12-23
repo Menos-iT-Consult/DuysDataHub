@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { Icon } from "./icon";
 
 type Theme = "light" | "dark";
 type ThemeContextValue = { theme: Theme; toggleTheme: () => void };
@@ -44,7 +45,7 @@ export function ThemeToggle() {
       aria-label={`Switch to ${nextTheme} theme`}
       title={`Switch to ${nextTheme} theme`}
     >
-      <span aria-hidden="true">{context.theme === "light" ? "☾" : "☀"}</span>
+      <Icon name={context.theme === "light" ? "moon" : "sun"} size={16} />
       <span>{context.theme === "light" ? "Dark mode" : "Light mode"}</span>
     </button>
   );

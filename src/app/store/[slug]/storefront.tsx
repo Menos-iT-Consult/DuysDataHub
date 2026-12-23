@@ -2,6 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { BrandLogo } from "@/app/brand-logo";
+import { Icon } from "@/app/icon";
 import { NetworkLogo } from "@/app/network-logo";
 
 type StoreProduct = { code: string; name: string; kind: "data" | "afa"; dataAmount: string | null; price: string };
@@ -215,7 +216,7 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
                   </span>
                   <strong className="store-network-name">{item.name} data</strong>
                   <span className="store-network-detail">{bundleCount} {bundleCount === 1 ? "bundle" : "bundles"} to choose from</span>
-                  <span className="store-network-cta">View bundles <b aria-hidden="true">→</b></span>
+                  <span className="store-network-cta">View bundles <Icon name="arrowRight" size={17} /></span>
                 </button>
               );
             })}
@@ -233,7 +234,7 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
                 </span>
                 <strong className="store-network-name">AFA registration</strong>
                 <span className="store-network-detail">Register with {afaNetwork.name} using your Ghana Card details.</span>
-                <span className="store-network-cta">Register now <b aria-hidden="true">→</b></span>
+                <span className="store-network-cta">Register now <Icon name="arrowRight" size={17} /></span>
               </button>
             )}
           </div>

@@ -54,6 +54,7 @@ model User {
   passwordHash  String?
   storeName     String?
   storeSlug     String?           @unique
+  storeWhatsappNumber String?
   role          UserRole          @default(agent)
   walletBalance Decimal           @default(0) @db.Decimal(12, 2)
   createdAt     DateTime          @default(now())

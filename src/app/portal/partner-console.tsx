@@ -5,6 +5,8 @@ import type { FormEvent, ReactNode } from "react";
 import Link from "next/link";
 import { ThemeToggle } from "@/app/theme-provider";
 import { BrandLogo } from "@/app/brand-logo";
+import { Icon } from "@/app/icon";
+import type { IconName } from "@/app/icon";
 
 type Tab = "overview" | "place" | "bulk" | "orders" | "wallet" | "store" | "api";
 type Overview = {
@@ -18,7 +20,7 @@ type Overview = {
 };
 type CatalogProduct = { code: string; name: string; kind: string; dataAmount: string | null; price: string };
 type Network = { id: string; name: string; products: CatalogProduct[] };
-type StoreProfile = { storeName: string; storeSlug: string };
+type StoreProfile = { storeName: string; storeSlug: string; whatsappNumber: string };
 type StoreProduct = { code: string; name: string; kind: string; network: string; dataAmount: string | null; basePrice: string; price: string };
 type BulkResult = { ref: string; status: string; price: string; recipientMsisdn: string; productCode: string };
 
@@ -44,7 +46,7 @@ export function PartnerConsole() {
   const [bulkAcknowledged, setBulkAcknowledged] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [storeProfile, setStoreProfile] = useState<StoreProfile>({ storeName: "", storeSlug: "" });
+  const [storeProfile, setStoreProfile] = useState<StoreProfile>({ storeName: "", storeSlug: "", whatsappNumber: "" });
   const [storeProducts, setStoreProducts] = useState<StoreProduct[]>([]);
   const [storeLinkCopied, setStoreLinkCopied] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
@@ -68,7 +70,11 @@ export function PartnerConsole() {
     ]);
     setData(overview);
     setNetworks(catalog.networks);
-    setStoreProfile({ storeName: profile.storeName, storeSlug: profile.storeSlug });
+    setStoreProfile({
+      storeName: profile.storeName,
+      storeSlug: profile.storeSlug,
+      whatsappNumber: profile.whatsappNumber,
+    });
     setStoreProducts(priceList.products);
     setNetwork((current) => current || catalog.networks[0]?.id || "");
     setBulkProductCode((current) => current || catalog.networks.flatMap((item: Network) => item.products).find((item: CatalogProduct) => item.kind === "data")?.code || "");
@@ -286,9 +292,9 @@ export function PartnerConsole() {
     window.location.assign("/");
   }
 
-  const tabs: Array<[Tab, string, string]> = [
-    ["overview", "Overview", "▦"], ["place", "Place order", "+"], ["bulk", "Bulk upload", "⇧"], ["orders", "Order history", "◎"],
-    ["wallet", "Wallet", "₵"], ["store", "My storefront", "⌂"], ["api", "API access", "⌁"],
+  const tabs: Array<[Tab, string, IconName]> = [
+    ["overview", "Overview", "grid"], ["place", "Place order", "plus"], ["bulk", "Bulk upload", "upload"], ["orders", "Order history", "orders"],
+    ["wallet", "Wallet", "wallet"], ["store", "My storefront", "store"], ["api", "API access", "api"],
   ];
 
   return (
@@ -312,13 +318,13 @@ export function PartnerConsole() {
             <span className="store-sidebar-label">PARTNER WALLET</span>
             <strong>GH₵ {data?.account.balance ?? "0.00"}</strong>
             <span>Available for orders and API purchases.</span>
-            <button type="button" onClick={() => { setTab("wallet"); setMobileNavOpen(false); }}>View wallet details <b aria-hidden="true">→</b></button>
+            <button type="button" onClick={() => { setTab("wallet"); setMobileNavOpen(false); }}>View wallet details <Icon name="arrowRight" size={15} /></button>
           </section>
           <span className="store-sidebar-label store-menu-label">PARTNER TOOLS</span>
           <nav id="partner-store-nav" className="store-nav partner-store-nav" aria-label="Partner tools">
             {tabs.map(([id, label, icon]) => (
               <button type="button" key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); setMobileNavOpen(false); }}>
-                <span aria-hidden="true">{icon}</span>{label}
+                <span><Icon name={icon} size={17} /></span>{label}
               </button>
             ))}
           </nav>
@@ -345,7 +351,7 @@ export function PartnerConsole() {
           </div>
         </header>
         <main className="store-content partner-store-content">
-        {message && <div className="dashboard-alert"><span>{message}</span><button onClick={() => setMessage("")}>×</button></div>}
+        {message && <div className="dashboard-alert"><span>{message}</span><button type="button" aria-label="Dismiss message" onClick={() => setMessage("")}><Icon name="close" size={16} /></button></div>}
 
         {tab === "overview" && (
           <div className="dashboard-stack">
@@ -503,6 +509,7 @@ export function PartnerConsole() {
               <form className="dashboard-form store-profile-form" onSubmit={saveStore}>
                 <label>Store name<input value={storeProfile.storeName} onChange={(event) => setStoreProfile({ ...storeProfile, storeName: event.target.value })} maxLength={80} required /></label>
                 <label>Username / store link<input value={storeProfile.storeSlug} onChange={(event) => { setStoreLinkCopied(false); setStoreProfile({ ...storeProfile, storeSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }); }} maxLength={30} required /><small>Your username is also your public store address and login name.</small></label>
+                <label>Storefront WhatsApp number<input type="tel" value={storeProfile.whatsappNumber} onChange={(event) => setStoreProfile({ ...storeProfile, whatsappNumber: event.target.value })} placeholder="+233 24 123 4567" maxLength={40} autoComplete="tel" /><small>Optional. Customers on your public storefront will contact this number instead of general support.</small></label>
                 <div className="storefront-link-actions">
                   <a className="store-preview-link" href={`/store/${encodeURIComponent(storeProfile.storeSlug)}`} target="_blank" rel="noreferrer">Preview /store/{storeProfile.storeSlug}</a>
                   <button type="button" className="store-copy-link-button" disabled={!storeProfile.storeSlug} onClick={() => void copyStoreLink()}>{storeLinkCopied ? "Copied" : "Copy storefront link"}</button>

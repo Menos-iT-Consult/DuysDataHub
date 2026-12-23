@@ -56,6 +56,8 @@ The seed catalog is **demonstration data**. Prices and AFA product availability 
 
 Never commit `.env` or use mock providers in production. Moolre signs callbacks and webhooks with `X-Moolre-Signature: t=<unix>,v1=<hex>`; verification uses HMAC-SHA256 over `<t>.<exact raw request bytes>` and rejects timestamps more than five minutes old.
 
+The floating help menu is available across the website for order tracking and payment verification. Operations administrators can set the general WhatsApp support number under **Admin → System & support**. Resellers can set a separate number in their portal under **My storefront**; that reseller number is used only on the reseller’s storefront. Both fields accept Ghanaian local or international number formats and may be left blank to disable the WhatsApp link. Apply the `store_support_numbers` database migration before using these settings.
+
 ### Provider integration status
 
 The Moolre adapter uses the documented Mobile Money Collection and Payment Status endpoints. First-time payer verification is handled with the documented TP14/TP17 OTP sequence; the payment prompt uses an idempotency key after verification. Orders are paid and dispatched only after a signed callback or a matching Moolre status result. Signed webhook events are deduplicated and payout outcomes are reconciled against withdrawal requests.
@@ -72,6 +74,8 @@ For local development, set `PAYMENT_PROVIDER=mock` and `FULFILLMENT_PROVIDER=moc
 
 ## API
 
+The in-app developer reference at `/docs` includes endpoint examples, request and response shapes, scopes, errors, retry guidance, and webhook signature verification.
+
 All responses use JSON. Versioned API errors have the shape:
 
 ```json
@@ -87,8 +91,11 @@ API keys are bearer secrets stored as SHA-256 hashes with a separately configure
 | `POST` | `/api/v1/bulk-orders` | `orders:create` | Idempotent atomic wallet reservation for 1-100 recipients using one network and provider offer |
 | `GET` | `/api/v1/orders/:ref` | `orders:read` | Order belonging to the API key's user |
 | `GET` | `/api/v1/wallet/balance` | `wallet:read` | Prepaid wallet balance |
+| `GET` | `/api/v1/webhooks` | `webhooks:manage` | List the key owner's outbound webhook endpoints |
+| `POST` | `/api/v1/webhooks` | `webhooks:manage` | Create an HTTPS endpoint for supported order events |
+| `DELETE` | `/api/v1/webhooks/:id` | `webhooks:manage` | Disable an owned webhook endpoint |
 
-Reseller API keys can be created and revoked in the partner portal. The raw key is shown once at creation. Storefront orders are visible to the owning reseller through the portal and `GET /api/v1/orders/:ref`; delivered/failed events use their configured outbound webhooks.
+Reseller API keys can be created and revoked in the partner portal; operations can also issue or revoke keys. The raw key is shown once at creation. Available scopes are `catalog:read`, `orders:create`, `orders:read`, `wallet:read`, and `webhooks:manage`. Authenticated keys are limited to 120 requests per minute and can be IP-restricted. Storefront orders are visible to the owning reseller through the portal and `GET /api/v1/orders/:ref`; delivered/failed events use their configured outbound webhooks.
 
 Order creation requires an `Idempotency-Key` header and a server-validated body:
 
@@ -105,7 +112,9 @@ Content-Type: application/json
 }
 ```
 
-Bulk order creation uses one data product per recipient row (different volumes are accepted only when they map to the same provider offer). A replay with the same idempotency key and identical rows returns the original batch; reusing the key for different rows is rejected.
+The response contains the order `ref`, `status`, and server-calculated `price`. The first accepted request returns HTTP 201 and `Idempotent-Replay: false`; an identical-key replay returns HTTP 200 and `Idempotent-Replay: true`. Treat a key as one logical purchase and do not reuse it for different order details.
+
+Bulk order creation uses one data product per recipient row (different volumes are accepted only when they map to the same provider offer). A replay with the same idempotency key and identical rows returns the original batch; reusing the key for different rows is rejected. Bulk requests accept 1-100 recipients and data products only; all rows must share the same network and provider offer.
 
 ```http
 POST /api/v1/bulk-orders
@@ -124,7 +133,7 @@ Content-Type: application/json
 
 Retail guest endpoints are `POST /api/orders`, `GET /api/orders/track?ref=...` (or `?phone=...`), and `POST /api/orders/:ref/payment`. Tracking responses omit AFA details and recipient numbers.
 
-API-key callers may manage HMAC-signed customer webhooks with `GET/POST /api/v1/webhooks` (scope `webhooks:manage`) and disable an endpoint with `DELETE /api/v1/webhooks/:id`. Events are `order.delivered` and `order.failed`; deliveries use a bounded timeout, exponential retries and dead-letter handling. Callback targets must be public HTTPS endpoints; DNS is checked and the resolved public IPv4 address is pinned for the outbound request to mitigate DNS rebinding/SSRF. The signing secret is shown once and encrypted at rest using `API_KEY_PEPPER`; rotating that pepper requires reissuing API keys and webhook secrets.
+API-key callers may manage HMAC-signed customer webhooks with `GET/POST /api/v1/webhooks` (scope `webhooks:manage`) and disable an endpoint with `DELETE /api/v1/webhooks/:id`. Events are `order.delivered` and `order.failed`; deliveries use a bounded timeout, exponential retries and dead-letter handling. Each delivery sends `x-duys-event-id` and `x-duys-signature: sha256=<hex>`; the signature is HMAC-SHA256 of the exact raw JSON body using the per-endpoint secret. Verify it before parsing the event. Callback targets must be public HTTPS endpoints; DNS is checked and the resolved public IPv4 address is pinned for the outbound request to mitigate DNS rebinding/SSRF. The signing secret is shown once and encrypted at rest using `API_KEY_PEPPER`; rotating that pepper requires reissuing API keys and webhook secrets.
 
 Partner and operations sessions use scrypt password hashes and an 8-hour signed HttpOnly/SameSite cookie. `/login` provides a sign-in/sign-up switch; `/register` redirects to the sign-up view for backwards compatibility. Self-service registration creates an `agent` account only, applies rate limits, and signs the user in automatically. Agents choose a unique username at signup; it is also their public store slug and can be used instead of email to sign in. Existing partners can claim a username in the storefront settings. B2B and administrator roles remain available only through operations provisioning. The theme toggle saves the user's light/dark preference in browser storage. The first super-admin is created using the one-time bootstrap script. Operations routes are role-gated and same-origin checked; the console supports failed-dispatch retry and ledger adjustments. Catalog and account management endpoints are also under `/api/admin`.
 

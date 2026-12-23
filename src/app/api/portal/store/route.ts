@@ -3,12 +3,14 @@ import { getSessionUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
 import { RESERVED_STORE_SLUGS, suggestedStoreSlug } from "@/domain/storefront";
+import { normalizeGhanaPhoneNumber } from "@/lib/ghana-phone";
 
 const profileSchema = z.object({
   storeName: z.string().trim().min(2).max(80),
   storeSlug: z.string().trim().toLowerCase().min(3).max(30)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-});
+  whatsappNumber: z.string().trim().max(40).optional(),
+}).strict();
 
 export async function GET() {
   const user = await getSessionUser();
@@ -17,11 +19,12 @@ export async function GET() {
   }
   const profile = await prisma.user.findUniqueOrThrow({
     where: { id: user.id },
-    select: { name: true, email: true, username: true, storeName: true, storeSlug: true },
+    select: { name: true, email: true, username: true, storeName: true, storeSlug: true, storeWhatsappNumber: true },
   });
   return Response.json({
     storeName: profile.storeName ?? profile.name ?? "My Data Store",
     storeSlug: profile.username ?? profile.storeSlug ?? suggestedStoreSlug(profile.name, profile.email, user.id),
+    whatsappNumber: profile.storeWhatsappNumber ?? "",
   });
 }
 
@@ -42,11 +45,22 @@ export async function PATCH(request: Request) {
   if (!parsed.success || RESERVED_STORE_SLUGS.has(parsed.data.storeSlug)) {
     return Response.json({ error: "Choose a valid store name and an available store link." }, { status: 422 });
   }
+  const whatsappNumber = parsed.data.whatsappNumber === undefined
+    ? undefined
+    : normalizeGhanaPhoneNumber(parsed.data.whatsappNumber);
+  if (parsed.data.whatsappNumber !== undefined && whatsappNumber === undefined) {
+    return Response.json({ error: "Provide a valid Ghanaian WhatsApp number or leave it blank." }, { status: 422 });
+  }
   try {
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
-        data: { ...parsed.data, username: parsed.data.storeSlug },
+        data: {
+          storeName: parsed.data.storeName,
+          storeSlug: parsed.data.storeSlug,
+          username: parsed.data.storeSlug,
+          ...(whatsappNumber !== undefined ? { storeWhatsappNumber: whatsappNumber } : {}),
+        },
       });
       await tx.auditLog.create({
         data: {
@@ -54,7 +68,11 @@ export async function PATCH(request: Request) {
           action: "storefront.profile_updated",
           entityType: "storefront",
           entityId: user.id,
-          details: parsed.data,
+          details: {
+            storeName: parsed.data.storeName,
+            storeSlug: parsed.data.storeSlug,
+            ...(whatsappNumber !== undefined ? { hasWhatsappNumber: Boolean(whatsappNumber) } : {}),
+          },
         },
       });
     });
@@ -64,5 +82,10 @@ export async function PATCH(request: Request) {
     }
     throw error;
   }
-  return Response.json({ ...parsed.data, url: `/store/${parsed.data.storeSlug}` });
+  return Response.json({
+    storeName: parsed.data.storeName,
+    storeSlug: parsed.data.storeSlug,
+    ...(whatsappNumber !== undefined ? { whatsappNumber } : {}),
+    url: `/store/${parsed.data.storeSlug}`,
+  });
 }
