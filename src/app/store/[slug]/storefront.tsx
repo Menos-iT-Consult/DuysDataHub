@@ -26,7 +26,10 @@ const emptyAfa: AfaDetails = {
 };
 
 export function Storefront({ storeName, storeSlug, networks }: Props) {
-  const [networkId, setNetworkId] = useState(networks[0]?.id ?? "");
+  const [networkId, setNetworkId] = useState(
+    networks.find((item) => item.products.some((product) => product.kind === "data"))?.id ?? networks[0]?.id ?? "",
+  );
+  const [serviceKind, setServiceKind] = useState<StoreProduct["kind"]>("data");
   const [productCode, setProductCode] = useState("");
   const [recipient, setRecipient] = useState("");
   const [afa, setAfa] = useState<AfaDetails>(emptyAfa);
@@ -41,7 +44,10 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
 
   const network = networks.find((item) => item.id === networkId);
   const products = network?.products ?? [];
-  const selected = products.find((item) => item.code === productCode);
+  const serviceProducts = products.filter((item) => item.kind === serviceKind);
+  const selected = serviceProducts.find((item) => item.code === productCode);
+  const afaNetwork = networks.find((item) => item.products.some((product) => product.kind === "afa"));
+  const afaProducts = afaNetwork?.products.filter((product) => product.kind === "afa") ?? [];
   const canSubmit = useMemo(() => {
     if (!selected || !accepted || busy || !/^(?:\+233|0)\d{9}$/.test(recipient.trim())) return false;
     if (selected.kind === "data") return true;
@@ -49,6 +55,26 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
       Boolean(afa.dateOfBirth) && afa.location.trim().length > 1 &&
       afa.region.trim().length > 1 && afa.occupation.trim().length > 1;
   }, [selected, accepted, busy, recipient, afa]);
+
+  function chooseNetwork(item: StoreNetwork) {
+    setNetworkId(item.id);
+    setServiceKind("data");
+    setProductCode("");
+    setAccepted(false);
+  }
+
+  function chooseAfa() {
+    if (!afaNetwork || !afaProducts.length) return;
+    setNetworkId(afaNetwork.id);
+    setServiceKind("afa");
+    setProductCode(afaProducts[0].code);
+    setAccepted(false);
+  }
+
+  function chooseProduct(code: string) {
+    setProductCode(code);
+    setAccepted(false);
+  }
 
   async function beginPayment(ref: string, code?: string) {
     const response = await fetch(`/api/orders/${encodeURIComponent(ref)}/payment`, {
@@ -169,17 +195,53 @@ export function Storefront({ storeName, storeSlug, networks }: Props) {
       </section>
       <div className="public-store-content">
         <section className="public-store-catalog">
-          <div className="public-store-title"><div><p>AVAILABLE PRODUCTS</p><h2>Select a network</h2></div><span>Prices in GHS</span></div>
-          <div className="public-store-networks">
-            {networks.map((item) => <button key={item.id} type="button" className={networkId === item.id ? "active" : ""} onClick={() => { setNetworkId(item.id); setProductCode(""); }}>
-              <NetworkLogo networkId={item.id} networkName={item.name} size={27} /><strong>{item.name}</strong>
-            </button>)}
+          <div className="public-store-title"><div><p>AVAILABLE PRODUCTS</p><h2>Choose a service</h2></div><span>Prices in GHS</span></div>
+          <div className="store-network-grid" aria-label="Choose a service">
+            {networks.filter((item) => item.products.some((product) => product.kind === "data")).map((item) => {
+              const bundleCount = item.products.filter((product) => product.kind === "data").length;
+              const active = serviceKind === "data" && networkId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`store-network-card network-${item.id} ${active ? "selected" : ""}`}
+                  onClick={() => chooseNetwork(item)}
+                  aria-expanded={active}
+                  aria-controls="public-store-products"
+                >
+                  <span className="store-network-top">
+                    <NetworkLogo networkId={item.id} networkName={item.name} size={48} />
+                    <span className="store-network-tag">Available now</span>
+                  </span>
+                  <strong className="store-network-name">{item.name} data</strong>
+                  <span className="store-network-detail">{bundleCount} {bundleCount === 1 ? "bundle" : "bundles"} to choose from</span>
+                  <span className="store-network-cta">View bundles <b aria-hidden="true">→</b></span>
+                </button>
+              );
+            })}
+            {afaNetwork && afaProducts.length > 0 && (
+              <button
+                type="button"
+                className={`store-network-card network-afa ${serviceKind === "afa" ? "selected" : ""}`}
+                onClick={chooseAfa}
+                aria-expanded={serviceKind === "afa"}
+                aria-controls="public-store-products"
+              >
+                <span className="store-network-top">
+                  <NetworkLogo networkId={afaNetwork.id} networkName={afaNetwork.name} size={48} />
+                  <span className="store-network-tag">{afaNetwork.name} only</span>
+                </span>
+                <strong className="store-network-name">AFA registration</strong>
+                <span className="store-network-detail">Register with {afaNetwork.name} using your Ghana Card details.</span>
+                <span className="store-network-cta">Register now <b aria-hidden="true">→</b></span>
+              </button>
+            )}
           </div>
-          <div className="public-store-products">
-            {products.map((item) => <button key={item.code} type="button" className={productCode === item.code ? "active" : ""} onClick={() => setProductCode(item.code)}>
+          <div className="public-store-products" id="public-store-products">
+            {serviceProducts.map((item) => <button key={item.code} type="button" className={productCode === item.code ? "active" : ""} onClick={() => chooseProduct(item.code)}>
               <span><strong>{item.dataAmount ?? item.name}</strong><small>{item.kind === "afa" ? "AFA Registration" : item.code}</small></span><b>GH₵ {item.price}</b>
             </button>)}
-            {!products.length && <div className="dashboard-empty">No products are currently available.</div>}
+            {!serviceProducts.length && <div className="dashboard-empty">No products are currently available.</div>}
           </div>
         </section>
         <section className="public-store-checkout">
